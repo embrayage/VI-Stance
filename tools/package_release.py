@@ -21,12 +21,12 @@ pe = struct.unpack_from('<I', data, 0x3c)[0]
 assert data[pe:pe+4] == b'PE\0\0' and struct.unpack_from('<H', data, pe+4)[0] == 0x8664, 'Expected Windows x64'
 files = {
     'plugins/vi-stance.asi': args.binary,
-    'README.md': root/'README.md',
-    'CHANGELOG.md': root/'CHANGELOG.md',
-    'LICENSE': root/'LICENSE',
-    'THIRD-PARTY-NOTICES.txt': root/'THIRD-PARTY-NOTICES.txt',
-    'licenses/VISE-MIT.txt': root/'vendor/VISE/LICENSE',
-    'docs/profiles.md': root/'docs/profiles.md',
+    'plugins/vi-stance/README.md': root/'README.md',
+    'plugins/vi-stance/CHANGELOG.md': root/'CHANGELOG.md',
+    'plugins/vi-stance/LICENSE': root/'LICENSE',
+    'plugins/vi-stance/THIRD-PARTY-NOTICES.txt': root/'THIRD-PARTY-NOTICES.txt',
+    'plugins/vi-stance/licenses/VISE-MIT.txt': root/'vendor/VISE/LICENSE',
+    'plugins/vi-stance/docs/profiles.md': root/'docs/profiles.md',
 }
 args.out.mkdir(parents=True, exist_ok=True)
 archive = args.out/f'VI-Stance-{args.version}-windows-x64.zip'

@@ -70,8 +70,9 @@ Larp/bin/
 
 Do **not** put the plugin in the raw game/archive directory. Do not copy the
 development test fixture named `vise-menu.asi` from a build folder: use the real
-VISE Menu from VISE's release. The downloadable VI-Stance archive contains only
-`plugins/vi-stance.asi`, not that fixture.
+VISE Menu from VISE's release. The downloadable VI-Stance archive contains our
+`plugins/vi-stance.asi` plus documentation under `plugins/vi-stance/`, not that
+fixture. It does not overwrite the runner's documentation or VISE's menu.
 
 VI-Stance does not change keyboard/mouse bindings. If the runner already supplies
 MNK input, VISE's separate MNK plugin is not required by VI-Stance.
