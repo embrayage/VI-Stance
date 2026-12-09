@@ -6,6 +6,7 @@
 #include <string>
 #include <filesystem>
 #include "vi_stance/profile.hpp"
+#include "vi_stance/geometry_math.hpp"
 
 namespace vi_stance {
 struct WheelObservation {
@@ -29,6 +30,8 @@ void write_observation(const std::filesystem::path& directory, const VehicleObse
 struct WheelBinding {
     std::uintptr_t wheel{}, runtime{}, info{}, root_x{};
     float original_height{}, applied_height{}, applied_width_shift{};
+    float original_x{};
+    WheelBasis original_basis{}, applied_basis{};
     bool left{};
 };
 struct GeometryBinding {

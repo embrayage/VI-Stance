@@ -27,8 +27,29 @@ int main() {
         const float changed=track_target(once+0.002f,shift,track_shift(true,40));
         close(changed,base+0.002f-0.020f,"Lost an engine transform while changing width");
         close(track_target(changed,track_shift(true,40),0),base+0.002f,"Restore clobbered an engine transform");
+        close(persistent_track_target(base,base,shift,shift),base+shift,"Native track reset was not reapplied");
+        close(persistent_track_target(once,base,shift,shift),once,"Persistent track maintenance accumulated offsets");
+        close(persistent_track_target(once+0.002f,base,shift,0),base+0.002f,"Persistent reset lost engine translation");
         close(height_target(0.03f,-20),0.01f,"Height must be relative to captured instance baseline");
         close(height_target(0.03f,0),0.03f,"Height reset must restore instance baseline");
+        const WheelBasis identity={1,0,0,0,0,1,0,0,0,0,1,0};
+        const Profile cambered{0,0,0,0,-50,20};
+        for(unsigned wheel=0;wheel<4;++wheel) {
+            const bool left=wheel==0 || wheel==2;
+            const auto basis=camber_target(identity,left,cambered.camber_for_wheel(wheel));
+            const float expected=cambered.camber_for_wheel(wheel)*(left?-1.0f:1.0f)*3.14159265358979323846f/1800;
+            close(std::atan2(basis[8],basis[10]),expected,"Wrong camber sign or axle");
+            close(basis[5],1,"Camber changed longitudinal/steering axis");
+            close(basis[0]*basis[0]+basis[2]*basis[2],1,"Camber changed wheel scale");
+            close(basis[0]*basis[8]+basis[2]*basis[10],0,"Camber introduced shear");
+            auto repeated=identity;
+            for(unsigned n=0;n<10000;++n) repeated=camber_target(identity,left,cambered.camber_for_wheel(wheel));
+            if(repeated!=basis) throw std::runtime_error("Repeated camber application drifted");
+        }
+        if(camber_target(identity,true,0)!=identity) throw std::runtime_error("Camber reset lost baseline");
+        const WheelBasis scaled={2,0,0,0,0,1.5f,0,0,0,0,0.5f,0};
+        const auto rotated=camber_target(scaled,false,150);
+        close(rotated[0]*rotated[0]+rotated[2]*rotated[2],4,"Camber did not preserve authored scale");
         std::cout<<"Geometry units/idempotence/engine-transform-preservation checks passed.\n";
         return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

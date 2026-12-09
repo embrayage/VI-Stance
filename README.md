@@ -1,33 +1,41 @@
 # VI-Stance
 
-**Independent front/rear ride height and track width for GTA VI, powered by VISE.**
+**Persistent front/rear ride height, track width and camber for GTA VI, powered by VISE.**
 
 VI-Stance is a Windows x64 C++ plugin for [VISE](https://github.com/letilav0/VISE).
-It adjusts the currently used four-wheel vehicle and saves settings by
+It adjusts four-wheel vehicles, keeps their settings after exit, and saves by
 **model + license plate**. Inspired by VStancer's tuning workflow; this is a
 separate implementation, not a GTA V plugin port.
 
 ## Experimental release
 
-The first release is **v0.3.1-alpha.1**. The plugin reports `0.3.1-lab` internally.
+The current prerelease is **v0.4.0-alpha.1**. The plugin reports `0.4.0-lab` internally.
 
-- Four offline test suites pass: profile storage/migration, selection lifetime,
-  geometry math, and plugin ABI/menu lifecycle.
+- Five offline test suites cover profile storage/migration, selection lifetime,
+  persistent vehicle lifetime, geometry math, and plugin ABI/menu lifecycle.
 - The earlier symmetric prototype was tested in-game on one SUV, including
   height/width changes, restoring original values, saving and reloading.
-- The current independent-axle version loaded its menu in-game, but a full live
+- The earlier independent-axle version loaded its menu in-game, but a full live
   asymmetric-vehicle test is **not yet complete**. The last attempt was stopped
   by a VISE vehicle-spawning/native fault. This is not a claim of broad vehicle
   compatibility or a long driving stability test.
+- The new camber backend is based on static inspection of the exact-build
+  per-wheel cached bind transforms. Camber visuals, steering interaction and
+  parked-vehicle persistence still need in-game validation; offline host tests
+  simulate the geometry backend, not the game. See [geometry notes](docs/geometry.md).
 
 ## Features
 
 - Independent **front ride height** and **rear ride height**.
 - Independent **front track width** and **rear track width**.
-- 5 mm adjustment steps, bounded to -100 through +100 mm per setting.
+- Independent **front camber** and **rear camber**, in **0.1-degree steps**,
+  bounded to **-15.0 through +15.0 degrees**.
+- Height/width retain 5 mm steps, bounded to -100 through +100 mm.
+- Adjustments remain on each tuned live vehicle after exit or switching cars,
+  including unsaved edits; no baseline recapture on re-entry.
 - Profiles keyed by the model's 64-bit identifier and normalized license plate.
-- Automatic profile loading when entering the vehicle.
-- Save, reload, reset all four adjustments, and delete profile actions.
+- Automatic profile loading on first entry into a vehicle instance.
+- Save, reload, reset all six adjustments, and delete profile actions.
 - English menu, tooltips, messages and documentation.
 - Legacy symmetric profiles remain readable without automatic file rewriting.
 
@@ -51,7 +59,7 @@ profiles, or game memory captures are distributed here.
 
 1. Install VISE and VISE Menu from their official release.
 2. Close the game.
-3. Download `VI-Stance-v0.3.1-alpha.1-windows-x64.zip` from this repository's
+3. Download `VI-Stance-v0.4.0-alpha.1-windows-x64.zip` from this repository's
    [Releases](https://github.com/embrayage/VI-Stance/releases).
 4. Extract it into the **runner executable's directory**. On a normal Larp
    installation, that is `Larp/bin/`, where `larp.exe` is located.
@@ -82,16 +90,23 @@ MNK input, VISE's separate MNK plugin is not required by VI-Stance.
 1. Enter an existing four-wheel car.
 2. Press **F4** or **Insert**.
 3. Open **Extensions & Custom Menus → VI-Stance - prototype**.
-4. Use the front/rear height and track-width actions.
-5. Select **Save this vehicle's profile** to keep the four values.
+4. Use the front/rear height, track-width and camber actions.
+5. Select **Save this vehicle's profile** to keep all six values across sessions.
 
-The summary row uses **H** = height, **T** = track width, **F** = front,
+The summary row uses **H** = height, **T** = track width, **C** = camber, **F** = front,
 and **R** = rear. Its description identifies the plate and application status.
 
-**Reset all four adjustments** restores zero offsets without deleting the saved
+Negative camber leans the tire tops inward; positive camber leans them outward.
+Camber is an offset from the authored wheel bind, not an absolute alignment measurement.
+
+**Reset all six adjustments** restores zero offsets without deleting the saved
 profile. **Delete profile** removes that car's saved settings and resets it.
-When leaving the vehicle, original captured values are restored if its object
-is still valid; the profile applies again on re-entry.
+Leaving the vehicle or entering another one no longer restores vanilla values.
+Each tracked live instance keeps its settings, including unsaved edits. Re-entry
+resumes those edits; use **Reload profile** to discard them for the saved version.
+Despawned/replaced instances are forgotten without writes to stale pointers.
+For a newly spawned instance, its saved profile loads when you first enter it;
+this plugin does not scan all NPC cars or prevent game despawning.
 
 ## Profiles
 
@@ -109,8 +124,8 @@ not fall back to a model-wide profile. See [docs/profiles.md](docs/profiles.md).
 
 - Only the exact `1.0.2.1` layout and recognized four-wheel bindings are supported.
 - The game's native lowered-suspension mode takes priority.
-- No camber, wheel-size adjustment, or global/shared handling edits.
-- Only the currently used car is adjusted; this is not a world-wide NPC tuner.
+- No wheel-size adjustment or global/shared handling edits.
+- Only cars entered during this session are tracked; this is not a world-wide NPC tuner.
 - Extreme settings may clip or behave differently between models. The bounds
   are not a guarantee of correct collision/handling for every car.
 - Saving and reloading a profile does not make an unsupported binding valid.

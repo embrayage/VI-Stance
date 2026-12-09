@@ -68,6 +68,10 @@ int main() {
         rejected([] { (void)profile_key({0,"ABC"}); }, "Reject missing model");
         validate_profile({-100,100,-100,100});
         validate_profile({100,-100,100,-100});
+        validate_profile({0,0,0,0,-150,150});
+        validate_profile({0,0,0,0,150,-150});
+        for(const Profile p:std::vector<Profile>{{0,0,0,0,-151,0},{0,0,0,0,151,0},{0,0,0,0,0,-151},{0,0,0,0,0,151}})
+            rejected([&]{validate_profile(p);},"Reject camber outside degree limits");
         for (const Profile p : std::vector<Profile>{{-101,0,0,0},{101,0,0,0},{0,-101,0,0},{0,101,0,0},{0,0,-101,0},{0,0,101,0},{0,0,0,-101},{0,0,0,101}}) {
             rejected([&] { validate_profile(p); }, "Reject out-of-range adjustment");
         }
@@ -91,14 +95,24 @@ int main() {
         write(store.path_for(a),legacy);
         check(store.load(a)==Profile{-35,-35,20,20},"Legacy values must apply to both axles");
         check(read(store.path_for(a))==legacy,"Legacy read must not rewrite a user profile");
-        store.save(a,{-25,15,40,-10});
-        check(store.load(a)==Profile{-25,15,40,-10},"Four independent axle values must survive a round trip");
+        const std::string schema2="schema=2\nmodel=0123456789abcdef\nplate_hex=414243313233\nfront_height_mm=-25\nrear_height_mm=15\nfront_track_width_mm=40\nrear_track_width_mm=-10\n";
+        write(store.path_for(a),schema2);
+        check(store.load(a)==Profile{-25,15,40,-10,0,0},"Schema 2 must default camber to zero");
+        check(read(store.path_for(a))==schema2,"Schema 2 read must not rewrite a user profile");
+        store.save(a,{-25,15,40,-10,-35,20});
+        check(store.load(a)==Profile{-25,15,40,-10,-35,20},"Six independent axle values must survive a round trip");
         const auto independent=read(store.path_for(a));
-        check(independent.starts_with("schema=2\n"),"Explicit save must upgrade schema");
+        check(independent.starts_with("schema=3\n"),"Explicit save must upgrade schema");
         check(independent.find("\nheight_mm=")==std::string::npos,"Do not retain ambiguous global keys");
         const std::vector<std::string> bad_axles={
             independent+"front_height_mm=0\n", // Duplicate.
             independent+"height_mm=0\n", // Mixed schemas.
+            schema2+"front_camber_tenths=0\n", // Camber is not optional in old schemas.
+            independent.substr(0,independent.find("rear_camber_tenths=")), // Missing rear camber.
+            independent+"front_camber_tenths=0\n", // Duplicate camber.
+            schema2.substr(schema2.find('\n')+1).insert(0,"schema=3\n")+"front_camber_tenths=-151\nrear_camber_tenths=0\n",
+            schema2.substr(schema2.find('\n')+1).insert(0,"schema=3\n")+"front_camber_tenths=0\nrear_camber_tenths=151\n",
+            schema2.substr(schema2.find('\n')+1).insert(0,"schema=3\n")+"front_camber_tenths=0.5\nrear_camber_tenths=0\n",
             "schema=2\nmodel=0123456789abcdef\nplate_hex=414243313233\nfront_height_mm=0\nfront_track_width_mm=0\nrear_track_width_mm=0\n", // Missing rear height.
             "schema=2\nmodel=0123456789abcdef\nplate_hex=414243313233\nfront_height_mm=0\nrear_height_mm=101\nfront_track_width_mm=0\nrear_track_width_mm=0\n",
             "schema=2\nmodel=0123456789abcdef\nplate_hex=414243313233\nfront_height_mm=0\nrear_height_mm=0\nfront_track_width_mm=0\nrear_track_width_mm=-101\n"

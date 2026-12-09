@@ -77,12 +77,14 @@ bool ordinary_file_if_present(const std::filesystem::path& path) {
 }
 
 std::string serialize(const VehicleIdentity& identity, const Profile& profile) {
-    return "schema=2\nmodel=" + model_hex(identity.model) +
+    return "schema=3\nmodel=" + model_hex(identity.model) +
         "\nplate_hex=" + plate_hex(identity.plate) +
         "\nfront_height_mm=" + std::to_string(profile.front_height_mm) +
         "\nrear_height_mm=" + std::to_string(profile.rear_height_mm) +
         "\nfront_track_width_mm=" + std::to_string(profile.front_track_width_mm) +
-        "\nrear_track_width_mm=" + std::to_string(profile.rear_track_width_mm) + "\n";
+        "\nrear_track_width_mm=" + std::to_string(profile.rear_track_width_mm) +
+        "\nfront_camber_tenths=" + std::to_string(profile.front_camber_tenths) +
+        "\nrear_camber_tenths=" + std::to_string(profile.rear_camber_tenths) + "\n";
 }
 
 Profile parse(std::string_view text, const VehicleIdentity& identity) {
@@ -102,7 +104,8 @@ Profile parse(std::string_view text, const VehicleIdentity& identity) {
         if (key != "schema" && key != "model" && key != "plate_hex" &&
             key != "height_mm" && key != "track_width_mm" &&
             key != "front_height_mm" && key != "rear_height_mm" &&
-            key != "front_track_width_mm" && key != "rear_track_width_mm") {
+            key != "front_track_width_mm" && key != "rear_track_width_mm" &&
+            key != "front_camber_tenths" && key != "rear_camber_tenths") {
             throw std::runtime_error("Unknown profile field: " + key);
         }
         if (!fields.emplace(key, value).second) throw std::runtime_error("Duplicate profile field: " + key);
@@ -113,17 +116,24 @@ Profile parse(std::string_view text, const VehicleIdentity& identity) {
     if (fields.at("schema")=="1") {
         if (fields.size()!=5 || !fields.contains("height_mm") || !fields.contains("track_width_mm"))
             throw std::runtime_error("Incomplete or mixed legacy profile");
-        // Reading never rewrites the old file; explicit Save upgrades it to v2.
+        // Reading never rewrites the old file; explicit Save upgrades it to v3.
         profile=Profile::symmetric(integer(fields.at("height_mm"),"height_mm"),
                                    integer(fields.at("track_width_mm"),"track_width_mm"));
-    } else if (fields.at("schema")=="2") {
-        if (fields.size()!=7 || !fields.contains("front_height_mm") || !fields.contains("rear_height_mm") ||
+    } else if (fields.at("schema")=="2" || fields.at("schema")=="3") {
+        const bool camber=fields.at("schema")=="3";
+        if (fields.size()!=(camber?9u:7u) || !fields.contains("front_height_mm") || !fields.contains("rear_height_mm") ||
             !fields.contains("front_track_width_mm") || !fields.contains("rear_track_width_mm"))
             throw std::runtime_error("Incomplete or mixed independent-axle profile");
+        if (camber && (!fields.contains("front_camber_tenths") || !fields.contains("rear_camber_tenths")))
+            throw std::runtime_error("Incomplete camber profile");
         profile={integer(fields.at("front_height_mm"),"front_height_mm"),
                  integer(fields.at("rear_height_mm"),"rear_height_mm"),
                  integer(fields.at("front_track_width_mm"),"front_track_width_mm"),
                  integer(fields.at("rear_track_width_mm"),"rear_track_width_mm")};
+        if (camber) {
+            profile.front_camber_tenths=integer(fields.at("front_camber_tenths"),"front_camber_tenths");
+            profile.rear_camber_tenths=integer(fields.at("rear_camber_tenths"),"rear_camber_tenths");
+        }
     } else throw std::runtime_error("Unsupported profile schema");
     if (fields.at("model") != model_hex(identity.model) ||
         fields.at("plate_hex") != plate_hex(identity.plate)) {
@@ -207,6 +217,9 @@ void validate_profile(const Profile& profile) {
                             profile.front_track_width_mm,profile.rear_track_width_mm})
         if (value<kMinAdjustmentMm || value>kMaxAdjustmentMm)
             throw std::invalid_argument("Profile axle adjustment outside -100..100 mm");
+    for (const int value : {profile.front_camber_tenths,profile.rear_camber_tenths})
+        if (value<kMinCamberTenths || value>kMaxCamberTenths)
+            throw std::invalid_argument("Profile camber outside -15..15 degrees");
 }
 
 ProfileStore::ProfileStore(std::filesystem::path directory) {

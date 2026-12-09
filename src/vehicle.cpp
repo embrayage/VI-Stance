@@ -47,6 +47,10 @@ bool guards_match(std::uintptr_t base) noexcept {
         {plate_text_rva, {0x48,0x8b,0x81,0x88,0x00,0x00,0x00,0x48,0x8d,0x91,0x80,0x00}},
         {c32_rva, {0x89,0xc8,0x25,0x00,0x00,0x3e,0x00,0x3d,0x00,0x00,0x04,0x00}},
         {wheel_rva, {0x41,0x89,0xd0,0x41,0x8d,0x40,0xe2,0x83,0xf8,0x15,0x77,0x21}},
+        // Cached slot 0 is consumed before steering/spin animation by these
+        // exact-build rig functions. Camber never edits shared handling data.
+        {0x05125b00, {0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48}},
+        {0x04f527c0, {0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x55,0x53}},
     };
     for (const auto& guard : guards) {
         unsigned char actual[12]{};
@@ -155,6 +159,27 @@ bool set_scalar(std::uintptr_t address,float value) noexcept {
     __try { *reinterpret_cast<volatile float*>(address)=value; return true; }
     __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
+bool set_basis(std::uintptr_t address,const WheelBasis& basis) noexcept {
+    __try { std::memcpy(reinterpret_cast<void*>(address),basis.data(),sizeof(basis)); return true; }
+    __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+bool dirty_rig(std::uintptr_t wheel) noexcept {
+    // Same per-instance refresh bit set by the engine's cached-rig updater.
+    __try {
+        auto* flags=reinterpret_cast<volatile unsigned char*>(wheel+0x1199);
+        *flags=static_cast<unsigned char>(*flags|8); return true;
+    }
+    __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+bool valid_basis(const WheelBasis& basis) noexcept {
+    for (float v:basis) if (!std::isfinite(v) || std::abs(v)>5) return false;
+    for (unsigned row=0;row<3;++row) {
+        float length{};
+        for(unsigned j=0;j<3;++j) length+=basis[row*4+j]*basis[row*4+j];
+        if(length<0.25f || length>4.0f) return false;
+    }
+    return true;
+}
 bool read_binding(const VehicleObservation& vehicle, unsigned index, WheelBinding& out) noexcept {
     out={}; out.wheel=vehicle.wheels[index].address;
     std::uintptr_t owner{},runtime_owner{},override_ptr{};
@@ -176,6 +201,9 @@ bool read_binding(const VehicleObservation& vehicle, unsigned index, WheelBindin
         !read(out.wheel+0x1198,flags)) return false;
     out.root_x=out.wheel+0xc60+static_cast<std::uintptr_t>(slot)*0x90;
     if (!read(out.root_x,x) || !std::isfinite(x) || std::abs(x)>5) return false;
+    out.original_x=x;
+    if (!read(out.root_x-0x30,out.original_basis) || !valid_basis(out.original_basis)) return false;
+    out.applied_basis=out.original_basis;
     out.left=(flags&2)!=0;
     if (out.left!=(index==0 || index==2)) return false;
     out.applied_height=out.original_height;
@@ -186,7 +214,7 @@ bool validate_binding(GeometryBinding& binding,std::string& error) {
     std::uint32_t mode{};
     if (!binding.bound || !observe_vehicle(binding.vehicle.handle,live) ||
         live.address!=binding.vehicle.address || live.component!=binding.vehicle.component ||
-        live.model!=binding.vehicle.model || live.wheel_count!=4) {
+        live.model!=binding.vehicle.model || live.plate!=binding.vehicle.plate || live.wheel_count!=4) {
         error="Vehicle lifetime changed; geometry operation refused"; return false;
     }
     if (!read(live.component+0x10,mode) || (mode&1)!=0) {
@@ -197,7 +225,10 @@ bool validate_binding(GeometryBinding& binding,std::string& error) {
         if (!read_binding(live,i,now) || now.wheel!=binding.wheels[i].wheel ||
             now.runtime!=binding.wheels[i].runtime || now.info!=binding.wheels[i].info ||
             now.root_x!=binding.wheels[i].root_x ||
-            std::abs(now.original_height-binding.wheels[i].applied_height)>0.0001f) {
+            // A native reset to the captured baseline may be repaired, but an
+            // unrelated suspension override must not be overwritten blindly.
+            (std::abs(now.original_height-binding.wheels[i].applied_height)>0.0001f &&
+             std::abs(now.original_height-binding.wheels[i].original_height)>0.0001f)) {
             error="Wheel ownership, rig or suspension changed; geometry operation refused";return false;
         }
     }
@@ -227,25 +258,47 @@ bool apply_geometry(GeometryBinding& binding,Profile adjustment,std::string& err
         validate_profile(adjustment);
         const auto base=image();
         if (!base || !validate_binding(binding,error)) return false;
-        std::array<float,4> target_x{},target_height{},target_shift{};
+        std::array<float,4> target_x{},target_height{},target_shift{},current_height{};
+        std::array<WheelBasis,4> target_basis{},current_basis{};
         for(unsigned i=0;i<4;++i) {
             const auto& w=binding.wheels[i];
             float current{};
             if(!read(w.root_x,current) || !std::isfinite(current)) {error="Invalid wheel translation";return false;}
             target_shift[i]=track_shift(w.left,adjustment.track_for_wheel(i));
-            target_x[i]=track_target(current,w.applied_width_shift,target_shift[i]);
+            target_x[i]=persistent_track_target(current,w.original_x,w.applied_width_shift,target_shift[i]);
             target_height[i]=height_target(w.original_height,adjustment.height_for_wheel(i));
+            target_basis[i]=camber_target(w.original_basis,w.left,adjustment.camber_for_wheel(i));
+            if(!read(w.root_x-0x30,current_basis[i]) || !valid_basis(current_basis[i]) ||
+               !read(w.runtime+0x48,current_height[i])) {error="Invalid wheel basis/height";return false;}
+            // Cached bind bases are static; accept only our last basis or a
+            // native reset. Do not overwrite another mod's rotation.
+            for(unsigned j=0;j<12;++j) {
+                if(std::abs(current_basis[i][j]-w.applied_basis[j])>0.00001f &&
+                   std::abs(current_basis[i][j]-w.original_basis[j])>0.00001f) {
+                    error="Wheel bind orientation changed; camber write refused";return false;
+                }
+            }
             if(!std::isfinite(target_x[i]) || std::abs(target_x[i])>5 || std::abs(target_height[i])>1) {
                 error="Adjustment exceeds guarded runtime bounds";return false;
             }
         }
         for(unsigned i=0;i<4;++i) {
             auto& w=binding.wheels[i];
-            if(std::abs(w.applied_width_shift-target_shift[i])>0.0000001f) {
+            float current_x{};
+            if(!read(w.root_x,current_x)) {error="Wheel position read failed";return false;}
+            bool rig_changed=false;
+            if(std::abs(current_x-target_x[i])>0.0000001f) {
                 if(!set_scalar(w.root_x,target_x[i])) {error="Wheel position write failed";return false;}
                 w.applied_width_shift=target_shift[i];
+                rig_changed=true;
             }
-            if(std::abs(w.applied_height-target_height[i])>0.0000001f) {
+            if(current_basis[i]!=target_basis[i]) {
+                if(!set_basis(w.root_x-0x30,target_basis[i])) {error="Wheel camber write failed";return false;}
+                w.applied_basis=target_basis[i];
+                rig_changed=true;
+            }
+            if(rig_changed && !dirty_rig(w.wheel)) {error="Wheel rig refresh failed";return false;}
+            if(std::abs(current_height[i]-target_height[i])>0.0000001f) {
                 if(!set_height(base,w.wheel,w.runtime,target_height[i])) {
                     float actual{};
                     if(read(w.runtime+0x48,actual) && std::isfinite(actual)) w.applied_height=actual;

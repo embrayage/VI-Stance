@@ -9,7 +9,7 @@ import zipfile
 
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--version', default='v0.3.1-alpha.1')
+parser.add_argument('--version', default='v0.4.0-alpha.1')
 parser.add_argument('--binary', type=Path, default=root/'build/Release/vi-stance.asi')
 parser.add_argument('--out', type=Path, default=root/'dist')
 args = parser.parse_args()
@@ -27,6 +27,7 @@ files = {
     'plugins/vi-stance/THIRD-PARTY-NOTICES.txt': root/'THIRD-PARTY-NOTICES.txt',
     'plugins/vi-stance/licenses/VISE-MIT.txt': root/'vendor/VISE/LICENSE',
     'plugins/vi-stance/docs/profiles.md': root/'docs/profiles.md',
+    'plugins/vi-stance/docs/geometry.md': root/'docs/geometry.md',
 }
 args.out.mkdir(parents=True, exist_ok=True)
 archive = args.out/f'VI-Stance-{args.version}-windows-x64.zip'

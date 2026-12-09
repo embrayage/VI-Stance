@@ -8,21 +8,27 @@ hex-encoded bytes of the normalized plate. For example, the **fictional** model
 0123456789abcdef__414243313233.ini
 ```
 
-Schema 2 stores four independent offsets, in millimetres:
+Schema 3 stores six independent offsets: height/track in millimetres, camber
+in integer tenths of a degree (for example `-1` means `-0.1` degree):
 
 ```ini
-schema=2
+schema=3
 model=0123456789abcdef
 plate_hex=414243313233
 front_height_mm=-20
 rear_height_mm=10
 front_track_width_mm=40
 rear_track_width_mm=20
+front_camber_tenths=-35
+rear_camber_tenths=-10
 ```
 
 - Negative height lowers the chosen axle relative to the captured baseline.
 - Positive track width widens the chosen axle by that **total** amount.
-- Each value must be an integer in `[-100, 100]`.
+- Height/track must be integers in `[-100, 100]`.
+- Camber must be integer tenths in `[-150, 150]` (-15 to +15 degrees).
+  Negative values lean the tire tops inward; positive values lean outward.
+  The menu changes camber by one tenth (0.1 degree) per action.
 - The embedded model and plate must match the requested vehicle's identity.
 - Plates allow at most eight ASCII letters, digits or spaces before trimming.
   Case and outer padding are normalized; internal spaces remain significant.
@@ -35,5 +41,16 @@ profile if replacement fails.
 ## Legacy migration
 
 Schema 1 uses `height_mm` and `track_width_mm`. These values load symmetrically
-onto both axles. Reading does not change the file; the next explicit Save writes
-schema 2. Keep a backup before manually editing profiles.
+onto both axles. Schema 2 stores the four independent height/track fields shown
+above, with no camber fields. Both legacy formats load with zero camber offsets.
+Reading does not change the file; the next explicit Save writes schema 3.
+Keep a backup before manually editing profiles.
+
+## Runtime lifetime
+
+Exiting or switching cars does not restore original geometry or save to disk.
+Unsaved edits remain associated with the same live vehicle instance, preserving
+its original geometry baseline on re-entry. Reset clears all six runtime offsets;
+Delete also removes the saved profile. Reload explicitly replaces unsaved edits
+with the saved profile. A new/spawned instance loads its saved model + plate
+profile on first entry. Despawned instances are discarded, not kept alive.

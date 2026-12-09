@@ -3,7 +3,7 @@
 #include <cstring>
 namespace {
 struct Item { MenuHandle handle{}; MenuAction fn{}; void* user{}; };
-std::array<Item,16> items{};
+std::array<Item,32> items{};
 unsigned added{}, removed{}, pages{}, unpages{};
 vise_status_t VISE_CALL page(const char*,const char*,const char*,MenuHandle* out) { ++pages;*out=1;return VISE_OK; }
 vise_status_t VISE_CALL unpage(MenuHandle) { ++unpages;return VISE_OK; }
