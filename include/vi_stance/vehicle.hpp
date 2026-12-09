@@ -1,0 +1,42 @@
+#pragma once
+#include <vise.hpp>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <filesystem>
+#include "vi_stance/profile.hpp"
+
+namespace vi_stance {
+struct WheelObservation {
+    std::uint32_t hierarchy{};
+    std::uintptr_t address{};
+    std::array<std::byte, 0x13e0> bytes{};
+    bool readable{};
+};
+struct VehicleObservation {
+    vise::NativeHandle handle{};
+    std::uintptr_t address{};
+    std::uintptr_t component{};
+    std::uint64_t model{};
+    std::string plate;
+    std::uint32_t wheel_count{};
+    std::array<WheelObservation, 4> wheels{};
+};
+bool observe_vehicle(vise::NativeHandle handle, VehicleObservation& out, bool capture_wheels = false) noexcept;
+bool geometry_bindings_verified() noexcept;
+void write_observation(const std::filesystem::path& directory, const VehicleObservation& observation);
+struct WheelBinding {
+    std::uintptr_t wheel{}, runtime{}, info{}, root_x{};
+    float original_height{}, applied_height{}, applied_width_shift{};
+    bool left{};
+};
+struct GeometryBinding {
+    VehicleObservation vehicle{};
+    std::array<WheelBinding,4> wheels{};
+    bool bound{};
+};
+bool bind_geometry(const VehicleObservation&, GeometryBinding&, std::string& error) noexcept;
+bool apply_geometry(GeometryBinding&, Profile adjustment, std::string& error) noexcept;
+bool restore_geometry(GeometryBinding&, std::string& error) noexcept;
+}

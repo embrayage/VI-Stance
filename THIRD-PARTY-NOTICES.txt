@@ -1,0 +1,13 @@
+VISE SDK and plate lookup adaptations
+------------------------------------
+Source: https://github.com/letilav0/VISE
+SDK source pinned: 0f79f01ef49923bf59066a6fdee36971a5caaba3
+Runtime bundle: VISE v0.3.2, Windows x64, ABI 1.1.
+
+VISE is used under its MIT license. The complete upstream license is retained
+at vendor/VISE/LICENSE and in the laboratory's bin/licenses/VISE.txt.
+src/vehicle.cpp adapts VISE's read-only entity/plate lookup sequence;
+include/vi_stance/menu_abi.hpp mirrors its public menu extension ABI.
+
+No game executable, original game assets, shader caches or runtime memory dumps
+are needed in a source distribution of this mod. Do not distribute work/.
