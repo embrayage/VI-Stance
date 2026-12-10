@@ -2,6 +2,7 @@
 #include "vi_stance/vehicle.hpp"
 #include "vi_stance/ui_transport.hpp"
 #include "vi_stance/selection.hpp"
+#include "vi_stance/input_guard.hpp"
 #include <vise_game.hpp>
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -40,6 +41,7 @@ struct State {
     std::filesystem::path home;
     std::unique_ptr<ProfileStore> store;
     UiTransport ui;
+    GameInputGuard input;
     std::string feedback="Ready. F6 opens VI-Stance.";
     double ui_poll{};
     bool ui_error{};
@@ -105,6 +107,7 @@ void publish_ui(bool online=true) noexcept {
     try {
         UiState state;state.online=online;state.selected=g.identity.has_value();
         state.loaded=g.profile_loaded;state.applied=g.geometry_applied;
+        state.input_locked=g.input.installed() && g.input.active(GetTickCount64());
         state.generation=g.selection.stamp(Command::Status).generation;
         state.values=g.pending;state.feedback=g.feedback;
         if(g.identity){state.plate=g.identity->plate;state.model=g.identity->model;}
@@ -115,6 +118,12 @@ void poll_ui() {
     try {
         const auto requests=g.ui.poll();g.ui_error=false;
         for(const auto& request:requests) {
+            // Visibility is session-bound, not vehicle-bound: the panel must
+            // block gameplay on foot too, including while no car is readable.
+            if(request.command=="ui_open" || request.command=="ui_close") {
+                if(request.command=="ui_open")g.input.renew(GetTickCount64());else g.input.release();
+                g.ui.acknowledge(request.id);continue;
+            }
             const auto it=std::find(command_names.begin(),command_names.end(),request.command);
             if(it!=command_names.end()) {
                 const auto index=static_cast<std::size_t>(it-command_names.begin());
@@ -124,6 +133,7 @@ void poll_ui() {
             }else g.feedback="Unknown UI command ignored.";
             g.ui.acknowledge(request.id);
         }
+        if(!requests.empty())publish_ui();
     }catch(const std::exception& e){
         if(!g.ui_error)log(VISE_LOG_WARN,std::string("VI-Stance UI request refused: ")+e.what());
         g.ui_error=true;g.feedback="Could not read UI requests; retrying.";
@@ -350,7 +360,7 @@ void VISE_CALL on_tick(void*, double dt) {
     try {
         dt=std::isfinite(dt) ? std::clamp(dt,0.0,1.0) : 0.5;
         g.ui_poll+=dt;g.elapsed+=dt;
-        if(g.ui_poll>=0.05){g.ui_poll=0;poll_ui();}
+        if(g.ui_poll>=0.02){g.ui_poll=0;poll_ui();}
         std::deque<SelectedCommand<Command>> batch;
         { std::lock_guard lock(g.mutex); batch.swap(g.queue); }
         if (g.elapsed<0.5 && batch.empty()) return;
@@ -395,19 +405,22 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
         if (const auto rc=api.check();rc!=VISE_OK) return rc;
         if (!api.has_capability("script_tick")) return VISE_ERR_NOT_SUPPORTED;
         if (g.host) return VISE_ERR_ALREADY_REGISTERED;
-        if (const auto rc=vise::fill_info(info,"vi-stance","0.6.0-alpha.2","TeamX");rc!=VISE_OK) return rc;
+        if (const auto rc=vise::fill_info(info,"vi-stance","0.6.1-alpha.1","TeamX");rc!=VISE_OK) return rc;
         g.home=module_home(); g.store=std::make_unique<ProfileStore>(g.home/"profiles");
         g.host=host;
+        const auto input_coverage=g.input.install();
+        log(g.input.installed()?VISE_LOG_INFO:VISE_LOG_WARN,"VI-Stance host input guard import coverage="+std::to_string(input_coverage));
         try {g.ui.start(g.home);}catch(const std::exception& e){log(VISE_LOG_WARN,std::string("VI-Stance UI startup: ")+e.what());}
-        if (const auto rc=api.register_tick(on_tick,nullptr,&g.tick);rc!=VISE_OK) { g.host=nullptr; return rc; }
+        if (const auto rc=api.register_tick(on_tick,nullptr,&g.tick);rc!=VISE_OK) {g.input.uninstall();g.host=nullptr;return rc;}
         log(VISE_LOG_INFO,"VI-Stance loaded: persistent model+plate height, total track width and camber; shared handling untouched");
         publish_ui();
         return VISE_OK;
-    } catch (...) { g.host=nullptr; return VISE_ERR_INTERNAL; }
+    } catch (...) {g.input.uninstall();g.host=nullptr;return VISE_ERR_INTERNAL;}
 }
 VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
     if (g.host!=host) return;
     vise::Host(host).unregister_tick(g.tick);
+    g.input.uninstall();
     // Never call game thunks from a non-script shutdown thread. During normal
     // gameplay only explicit Reset/Delete restore a car to its baseline.
     g.geometry={};g.retained.clear();g.identity.reset();g.observation={};

@@ -12,6 +12,9 @@ local dirty = false
 local localMessage = ""
 local clock = 0
 local repeats = {}
+local reportedVisible = nil
+local lastHeartbeat = -1
+local lastRenderAt = -10
 local state = { online = false, selected = false, loaded = false, applied = false,
     values = {0, 0, 0, 0, 0, 0}, generation = "0000000000000000", ack = 0,
     plate = "", model = "", feedback = "Waiting for VI-Stance" }
@@ -53,6 +56,7 @@ local function snapshot()
         selected = bit32.band(flags, 2) ~= 0,
         loaded = bit32.band(flags, 4) ~= 0,
         applied = bit32.band(flags, 8) ~= 0,
+        input_locked = bit32.band(flags, 16) ~= 0,
         ack = buffer.readu32(bytes, 16), values = values,
         generation = string.format("%08x%08x", buffer.readu32(bytes, 48), buffer.readu32(bytes, 44)),
         plate = textAt(bytes, 68, 9), model = textAt(bytes, 80, 16),
@@ -82,6 +86,24 @@ local function enqueue(command)
     table.insert(pending, {id = nextId, session = SESSION, generation = state.generation, command = command})
     dirty = true
     localMessage = ""
+end
+
+local function reportVisibility(open)
+    if not state.online then return end
+    if #pending >= 32 then return end -- backend lease expires if delivery stops
+    nextId = math.max(nextId, state.ack) + 1
+    table.insert(pending, {id = nextId, session = SESSION, generation = state.generation,
+        command = open and "ui_open" or "ui_close"})
+    dirty = true
+    reportedVisible = open
+    lastHeartbeat = clock
+end
+
+local function pendingEdits()
+    for _, request in ipairs(pending) do
+        if request.command ~= "ui_open" and request.command ~= "ui_close" then return true end
+    end
+    return false
 end
 
 local function action(index)
@@ -118,8 +140,15 @@ vise.on_tick(function(dt)
     else
         state.online = false
     end
+    if visible and reportedVisible == nil then lastRenderAt = clock end
+    if visible and clock - lastRenderAt > 0.75 then
+        visible = false
+        confirmDelete = false
+        localMessage = "Panel rendering stopped; game input released."
+    end
     if vise.input.just_pressed("F6") then
         visible = not visible
+        if visible then lastRenderAt = clock end
         confirmDelete = false
         repeats = {}
     end
@@ -139,6 +168,11 @@ vise.on_tick(function(dt)
             end
             if vise.input.is_down("CTRL") and vise.input.just_pressed("S") then enqueue("save") end
         end
+    end
+    -- A short renewable lease releases gameplay even if this script crashes,
+    -- hot-reloads, or stops getting ticks. Control reports are not car edits.
+    if visible ~= reportedVisible or (visible and clock - lastHeartbeat >= 0.25) then
+        reportVisibility(visible)
     end
     -- Render callbacks only enqueue. Disk persistence is event-driven on the
     -- script tick, never per rendered frame, and never writes vehicle profiles.
@@ -173,6 +207,7 @@ vise.ui.on_hud(function()
             vise.ui.text("Vehicle: " .. state.plate)
             vise.ui.text(state.applied and "Settings applied" or "Waiting for vehicle geometry...")
         end
+        if state.online then vise.ui.text(state.input_locked and "Game input locked" or "Acquiring game input...") end
         vise.ui.separator()
         for i, row in ipairs(rows) do
             if i == 1 then vise.ui.text("FRONT") elseif i == 4 then vise.ui.separator() vise.ui.text("REAR") end
@@ -199,7 +234,7 @@ vise.ui.on_hud(function()
             if i < #actions then vise.ui.same_line() end
         end
         if localMessage ~= "" then vise.ui.text(localMessage)
-        elseif #pending > 0 then vise.ui.text("Applying changes...")
+        elseif pendingEdits() then vise.ui.text("Applying changes...")
         elseif state.feedback ~= "" then vise.ui.text(state.feedback) end
         vise.ui.separator()
         vise.ui.text("F6: close  |  Up/Down: select  |  Left/Right: adjust")
@@ -208,8 +243,12 @@ vise.ui.on_hud(function()
         if vise.ui.button("Close##stance") then visible = false confirmDelete = false end
     end, {x = 40, y = 110, w = 640, h = 0, auto_resize = true, no_resize = true})
     vise.ui.pop_color(5)
+    lastRenderAt = clock
 end)
 
 vise.on_unload(function()
     visible = false
+    reportVisibility(false)
+    -- Unload handlers may persist cleanup through the official storage API.
+    if dirty then pcall(vise.storage.set, "commands", pending) end
 end)

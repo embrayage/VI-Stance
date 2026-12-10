@@ -6,9 +6,9 @@ VI-Stance is a Windows x64 C++ plugin for [VISE](https://github.com/letilav0/VIS
 Profiles are keyed by **model + license plate**. Tuned live cars retain their
 settings after exit, with guarded recovery across internal suspension rebuilds.
 
-## v0.6.0-alpha.2: no modified VISE distribution
+## v0.6.1-alpha.1: dedicated UI with gameplay input lock
 
-The plugin reports `0.6.0-alpha.2`. The old modified VISE Menu companion has been
+The plugin reports `0.6.1-alpha.1`. The old modified VISE Menu companion has been
 removed. This release contains **only our plugin, our UI template and docs**.
 It does not include or patch VISE core, VISE Menu, the Luau runtime, a runner,
 game assets, input bindings or personal profiles.
@@ -24,6 +24,8 @@ can stay installed unchanged; VI-Stance no longer registers controls in it.
 - Height and total track width: **5 mm steps**, -100 to +100 mm.
 - Camber: **0.1-degree steps**, -15.0 to +15.0 degrees.
 - Per-setting RESET affects only that value. Save/reload/reset-all/delete actions.
+- While the panel is open, runner gameplay keyboard, relative raw mouse and
+  XInput inputs are neutralized; UI navigation still reads unfiltered input.
 - Live vehicle tracking after exit, guarded reference recovery, active-protagonist
   handling, retry of initial profile/binding failures and last-player-car discovery.
 - Existing schema 1/2/3 profiles remain compatible; reads never rewrite files.
@@ -54,7 +56,7 @@ The current bootstrap uses the standard `plugins/` and `scripts/` runner layout.
 2. If you installed v0.5's modified menu, **restore the official VISE Menu**
    from VISE's own release or your original backup. Keep its personal settings.
 3. Install VISE's official Luau plugin and enable the settings above.
-4. Extract `VI-Stance-v0.6.0-alpha.2-windows-x64.zip` into the runner executable
+4. Extract `VI-Stance-v0.6.1-alpha.1-windows-x64.zip` into the runner executable
    directory, normally `Larp/bin/`.
 5. Launch normally and press **F6** to open VI-Stance.
 
@@ -90,7 +92,12 @@ or old fake/modified menu binaries into your installation.
 
 Keyboard/gamepad navigation is independent of the VISE trainer menu. Mouse
 interaction depends on the official overlay's input state; it has not been
-validated in-game. No new mouse-capture hook or changes to MNK bindings are added.
+validated in-game. The game input lock does not modify MNK bindings or VISE
+components. F6 is reserved at the runner's message-dispatch boundary, preventing
+Larp's own F6 capture shortcut from toggling alongside our panel. Closing the
+panel releases the lock, with Enter/Escape and A/B held through close drained
+until released. A short lease fails open if the UI stops sending heartbeats;
+missing render callbacks also close the panel and release gameplay.
 
 Select **Save profile** to keep all six values across sessions. A row RESET or
 **Reset all** changes runtime offsets only; the saved file remains unchanged.
@@ -122,12 +129,13 @@ Use Visual Studio 2022 C++ Build Tools, a Windows SDK and CMake 3.24+:
 .\Build.cmd
 ```
 
-Seven CPU suites cover profile parsing, selection, persistence/recovery, geometry
-and baseline math, plugin ABI without VISE Menu, and the UI wire protocol.
+Eight CPU suites cover profile parsing, selection, persistence/recovery, geometry
+and baseline math, plugin ABI without VISE Menu, the UI wire protocol and real
+import-slot input filtering/restoration/coexistence on a synthetic PE fixture.
 The actual shipped UI also passes a headless integration check against the
 **unmodified official Luau binary** and real backend command/tick logic with
 simulated cars: row rendering, 0.1-degree changes, independent RESET, acknowledgements,
-stale-car rejection, Save and offline state. A standalone rendered preview has
+stale-car rejection, Save, open/close input leases, render-loss recovery and offline state. A standalone rendered preview has
 been inspected. Exact in-game mission transitions, input capture, display scaling
 and driving stability still need live confirmation.
 

@@ -101,6 +101,7 @@ int wmain(int argc,wchar_t** argv){
         }
         if(windows!=1 || buttons!=23){for(const auto& message:messages)std::cerr<<message<<'\n';std::cerr<<"windows="<<windows<<" buttons="<<buttons<<" lines="<<lines<<" colors="<<color_depth<<'\n';}
         check(windows==1 && buttons==23 && lines>=18 && color_depth==0,"UI failed to render six control rows and profile actions");
+        on_tick(nullptr,0.05);check(g.input.active(GetTickCount64()),"Open UI did not acquire the gameplay lease");
         const auto contains=[&](const std::string& needle){for(const auto& l:labels)if(l.find(needle)!=std::string::npos)return true;return false;};
         check(contains("UI CAR A") && contains("-1.0 deg"),"UI did not read the backend snapshot");
         press="+##front_camber";dispatch(0);lua_tick(lua_user,0.05);on_tick(nullptr,0.05);
@@ -114,9 +115,22 @@ int wmain(int argc,wchar_t** argv){
         lua_tick(lua_user,0.05);
         press="Save profile##action1";dispatch(0);lua_tick(lua_user,0.05);on_tick(nullptr,0.05);
         check(g.store->load({123,"UI CAR B"})==Profile{},"Dedicated UI Save failed");
+        lua_tick(lua_user,0.05);press="Close##stance";dispatch(0);lua_tick(lua_user,0.05);on_tick(nullptr,0.05);
+        check(!g.input.active(GetTickCount64()),"UI Close did not release gameplay");
+        // Hot-reload our real script open again, then keep script ticks alive
+        // without rendering: a failed UI draw handler must not renew forever.
+        const auto prior_windows=windows;
+        {std::ofstream f(fixture.path/"bin/scripts/vi_stance.luau");f<<g.ui.render_script(source+"\n-- headless reopen\n");}
+        for(unsigned i=0;i<20 && windows==prior_windows;++i){lua_tick(lua_user,0.25);on_tick(nullptr,0.25);dispatch(0);}
+        check(windows>prior_windows,"UI hot reload did not reopen the panel");
+        for(unsigned i=0;i<6;++i){lua_tick(lua_user,0.25);on_tick(nullptr,0.25);}
+        check(!g.input.active(GetTickCount64()),"Missing render callbacks kept gameplay locked");
+        // Backend shutdown also releases a lease independently of Lua cleanup.
+        g.input.renew(GetTickCount64());
         publish_ui(false);lua_tick(lua_user,0.05);press="+##front_camber";dispatch(0);lua_tick(lua_user,0.05);
         check(g.ui.poll().empty(),"Offline backend accepted a UI command");
-        shutdown(&host);FreeLibrary(module);g.host=nullptr;g.store.reset();
+        shutdown(&host);FreeLibrary(module);g.input.uninstall();g.host=nullptr;g.store.reset();
+        check(!g.input.active(GetTickCount64()),"Shutdown left gameplay input blocked");
         for(const auto& message:messages)check(message.find("Luau load failed")==std::string::npos && message.find("Luau UI failed")==std::string::npos,"Lua script/runtime reported an error");
         std::cout<<"PASS: unmodified VISE Lua + actual VI-Stance UI/backend, six rows, 0.1-degree command, independent reset, ack, stale selection, Save, offline state; no game/GPU\n";
     }catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<'\n';return 1;}

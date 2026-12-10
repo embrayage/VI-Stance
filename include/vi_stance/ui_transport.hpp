@@ -18,7 +18,7 @@ struct UiRequest {
 // official vise.storage store. No arbitrary paths, code or native calls.
 std::vector<UiRequest> parse_ui_requests(std::string_view json);
 struct UiState {
-    bool online=true,selected{},loaded{},applied{};
+    bool online=true,selected{},loaded{},applied{},input_locked{};
     std::uint64_t generation{},model{};
     Profile values{};
     std::string plate,feedback;

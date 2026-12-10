@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.6.1-alpha.1 — lock gameplay input while tuning
+
+- Filter only the runner's in-memory keyboard, raw mouse and XInput import paths
+  while the dedicated panel is open. Official VISE/Luau UI input stays unfiltered.
+- Reserve F6 before dispatch to Larp's WndProc so its native mouse-capture toggle
+  no longer fires alongside VI-Stance's open/close shortcut.
+- Release on close/unload; drain held exit keys/buttons and expire the lease if
+  UI heartbeats stop. Missing UI rendering also closes/releases the panel.
+- Preserve pre-existing/late hook chains instead of clearing another menu's lock.
+- Eight CPU suites plus official Lua/UI/backend integration pass; required runner
+  import paths verified offline. Real in-game input verification remains pending.
+
 ## v0.6.0-alpha.2 — reliable rapid UI commands
 
 - Detect command-store changes by bounded contents rather than timestamps.

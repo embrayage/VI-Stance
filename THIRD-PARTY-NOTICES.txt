@@ -8,6 +8,9 @@ VISE is used under its MIT license. The complete upstream license is retained
 at vendor/VISE/LICENSE and in the laboratory's bin/licenses/VISE.txt.
 src/vehicle.cpp adapts VISE's read-only entity/plate lookup sequence;
 Tests mirror the official Luau UI C ABI prefix to exercise our UI without a game.
+src/input_guard.cpp adapts VISE's MIT host-only GetAsyncKeyState import-guard
+approach (HostKeyIatGuard in overlay_d3d11.cpp), extending it for our own panel's
+lease, keyboard, raw mouse, XInput and reserved F6 paths.
 
 Official runtime dependencies
 -----------------------------
