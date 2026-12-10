@@ -7,16 +7,16 @@ Runtime bundle: VISE v0.3.2, Windows x64, ABI 1.1.
 VISE is used under its MIT license. The complete upstream license is retained
 at vendor/VISE/LICENSE and in the laboratory's bin/licenses/VISE.txt.
 src/vehicle.cpp adapts VISE's read-only entity/plate lookup sequence;
-include/vi_stance/menu_abi.hpp mirrors its public menu extension ABI.
+Tests mirror the official Luau UI C ABI prefix to exercise our UI without a game.
 
-Optional inline-control menu companion
--------------------------------------
-tools/build_menu_support.py builds the real VISE Menu from the same pinned MIT
-revision with VI-Stance's optional row extension. The original C11 extension
-table and other menu features are retained. The full release may include this
-modified vise-menu.asi; it is not the development test fixture.
-Dear ImGui v1.91.6 is used by this companion under MIT, copyright Omar Cornut
-and contributors. Its license is included as licenses/ImGui-MIT.txt in full bundles.
+Official runtime dependencies
+-----------------------------
+Current releases include no VISE core, VISE Menu, Luau runtime or ImGui binary.
+Install these official dependencies from VISE itself. Our UI calls the official
+VISE Luau APIs; its C++ transport, script and plugin are part of VI-Stance.
+tools/fetch_official_vise.py obtains unmodified checksum-pinned official binaries
+for tests/local setup, outside our release archive. Historical v0.5 bundles used
+a modified MIT VISE menu companion; that architecture is discontinued in v0.6.
 
 No game executable, original game assets, shader caches or runtime memory dumps
 are needed in a source distribution of this mod. Do not distribute work/.

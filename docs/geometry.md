@@ -31,9 +31,10 @@ The last-player-vehicle native can discover a recreated saved car while on foot;
 unrelated world vehicles are not enumerated. Profile read failures and initially
 unavailable bindings keep their state and retry. Recovery logs identify the plate.
 
-The optional VISE menu companion adds a separate versioned row API, retaining
-the stock action/toggle ABI. UI callbacks only enqueue selection-stamped commands;
-all vehicle operations remain on script ticks. A row RESET affects one field only.
+Since v0.6 the modified menu companion is removed. A dedicated Luau UI uses
+official VISE APIs and a VI-Stance-owned transport. Commands retain the selection
+epoch from the rendered vehicle; all geometry operations remain on script ticks.
+A row RESET affects one field only. See [UI transport](ui.md).
 
 ## Camber
 
@@ -66,7 +67,8 @@ rotation overrides are refused. Recognized native resets can be reapplied.
   front/rear commands, bounds, exit/re-entry, repeated transitions, switching,
   unsaved values, reset, override recovery, despawn and handle reuse.
 - Matrix math: axle/sign isolation, lengths, orthogonality, zero reset and
-  repeated computation without drift. Plugin ABI/menu lifecycle also tested.
+  repeated computation without drift. Plugin ABI without a menu dependency and
+  dedicated UI transport/runtime integration are also tested.
 - These tests do **not** establish in-game visual correctness, tire contact
   physics, steering interaction or driving stability. Camber is a cached-bind
   orientation adjustment, not a validated physical alignment model. Live checks

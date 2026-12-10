@@ -1,7 +1,6 @@
 #include "vi_stance/profile.hpp"
 #include "vi_stance/vehicle.hpp"
-#include "vi_stance/menu_abi.hpp"
-#include "vi_stance/controls_abi.hpp"
+#include "vi_stance/ui_transport.hpp"
 #include "vi_stance/selection.hpp"
 #include <vise_game.hpp>
 #define WIN32_LEAN_AND_MEAN
@@ -40,11 +39,10 @@ struct State {
     vise_handle_t tick{};
     std::filesystem::path home;
     std::unique_ptr<ProfileStore> store;
-    const MenuApi* menu{};
-    MenuHandle page{};
-    std::vector<MenuHandle> items;
-    const ControlsApi* controls{};
-    std::array<MenuHandle,6> rows{};
+    UiTransport ui;
+    std::string feedback="Ready. F6 opens VI-Stance.";
+    double ui_poll{};
+    bool ui_error{};
     std::mutex mutex;
     SelectionEpoch selection;
     std::deque<SelectedCommand<Command>> queue;
@@ -57,11 +55,10 @@ struct State {
     Profile applied{};
     bool profile_loaded{};
     vise::NativeHandle player{};
-    double elapsed{}, menu_retry{};
+    double elapsed{};
     std::uint64_t capture_id{};
 } g;
 constexpr wchar_t module_anchor = L'V';
-constexpr const char* page_id = "vi_stance";
 constexpr std::array<Command,static_cast<std::size_t>(Command::Count)> commands = {
     Command::FrontHeightUp,Command::FrontHeightDown,Command::RearHeightUp,Command::RearHeightDown,
     Command::FrontWidthUp,Command::FrontWidthDown,Command::RearWidthUp,Command::RearWidthDown,
@@ -96,79 +93,41 @@ std::filesystem::path module_home() {
     if (!length || length==path.size()) throw std::runtime_error("Cannot locate plugin path");
     return std::filesystem::path(std::wstring(path.data(),length)).parent_path()/"vi-stance";
 }
-void VISE_CALL on_action(void* user) {
+constexpr std::array<const char*,static_cast<std::size_t>(Command::Count)> command_names={
+    "front_height_up","front_height_down","rear_height_up","rear_height_down",
+    "front_width_up","front_width_down","rear_width_up","rear_width_down",
+    "front_camber_up","front_camber_down","rear_camber_up","rear_camber_down",
+    "front_height_reset","front_camber_reset","front_width_reset",
+    "rear_height_reset","rear_camber_reset","rear_width_reset",
+    "save","load","reset","erase","capture","status"
+};
+void publish_ui(bool online=true) noexcept {
     try {
-        const auto cmd=*static_cast<const Command*>(user);
-        std::lock_guard lock(g.mutex);
-        if (g.queue.size()<64) g.queue.push_back(g.selection.stamp(cmd));
-    } catch (...) {} // Never unwind into the menu's UI thread.
+        UiState state;state.online=online;state.selected=g.identity.has_value();
+        state.loaded=g.profile_loaded;state.applied=g.geometry_applied;
+        state.generation=g.selection.stamp(Command::Status).generation;
+        state.values=g.pending;state.feedback=g.feedback;
+        if(g.identity){state.plate=g.identity->plate;state.model=g.identity->model;}
+        g.ui.publish(state);
+    }catch(...) {} // Never unwind from invalidation/shutdown through the host.
 }
-void VISE_CALL on_control(void* user,int direction) {
-    const auto& row=*static_cast<const Setting*>(user);
-    const Command& cmd=direction==0?row.reset:direction<0?row.down:row.up;
-    on_action(const_cast<Command*>(&cmd));
-}
-void publish_controls() {
-    if(!g.controls) return;
-    for(unsigned i=0;i<settings.size();++i) if(g.rows[i]) {
-        std::ostringstream value;
-        if(!g.identity) value<<"--";
-        else if(settings[i].camber) value<<std::fixed<<std::setprecision(1)<<(g.pending.*(settings[i].field))/10.0<<" deg";
-        else value<<(g.pending.*(settings[i].field))<<" mm";
-        (void)g.controls->set_row(g.rows[i],value.str().c_str(),g.identity && g.profile_loaded);
-    }
-}
-void detach_menu() noexcept {
-    if(g.controls) for(auto row:g.rows) if(row) (void)g.controls->unregister_row(row);
-    g.controls=nullptr;g.rows={};
-    if (g.menu) {
-        for (auto handle:g.items) g.menu->unregister_item(handle);
-        if (g.page) g.menu->unregister_submenu(g.page);
-    }
-    g.items.clear(); g.page=0; g.menu=nullptr;
-}
-void attach_menu() {
-    if (g.menu) return;
-    const auto mod=GetModuleHandleW(L"vise-menu.asi");
-    if (!mod) return;
-    const auto getter=reinterpret_cast<GetMenuApi>(GetProcAddress(mod,"vise_menu_get_ext_v1"));
-    if (!getter) return;
-    const auto api=getter();
-    if (!api || api->size<sizeof(MenuApi) || api->major!=1 || !api->register_submenu ||
-        !api->register_action || !api->unregister_submenu || !api->unregister_item) return;
-    MenuHandle page{};
-    if (api->register_submenu(page_id,"VI-Stance - prototype",
-        "Persistent front/rear ride height, track width and camber. Profiles by model + plate.",&page)!=VISE_OK) return;
-    g.menu=api; g.page=page;
-    const auto get_controls=reinterpret_cast<GetControlsApi>(GetProcAddress(mod,"vise_menu_get_controls_v1"));
-    if(get_controls) {
-        const auto controls=get_controls();
-        if(controls && controls->size>=sizeof(ControlsApi) && controls->version==1 &&
-           controls->register_row && controls->set_row && controls->unregister_row) g.controls=controls;
-    }
-    const auto add=[&](const std::string& label,const char* desc,const Command& cmd) {
-        MenuHandle item{};
-        if(api->register_action(page_id,label.c_str(),desc,on_action,const_cast<Command*>(&cmd),&item)!=VISE_OK) return false;
-        g.items.push_back(item);
-        return true;
-    };
-    for(unsigned i=0;i<settings.size();++i) {
-        const auto& row=settings[i];
-        const char* desc=row.camber?"0.1-degree steps. Negative: tire tops inward. RESET affects this setting only.":
-            "5 mm steps. Width is the TOTAL axle change. RESET affects this setting only.";
-        if(g.controls) {
-            if(g.controls->register_row(page_id,row.label,desc,on_control,const_cast<Setting*>(&row),&g.rows[i])!=VISE_OK) {detach_menu();return;}
-        }else {
-            if(!add(std::string(row.label)+": RESET",desc,row.reset) ||
-               !add(std::string(row.label)+(row.camber?": -0.1 deg":": -5 mm"),desc,row.down) ||
-               !add(std::string(row.label)+(row.camber?": +0.1 deg":": +5 mm"),desc,row.up)) {detach_menu();return;}
+void poll_ui() {
+    try {
+        const auto requests=g.ui.poll();g.ui_error=false;
+        for(const auto& request:requests) {
+            const auto it=std::find(command_names.begin(),command_names.end(),request.command);
+            if(it!=command_names.end()) {
+                const auto index=static_cast<std::size_t>(it-command_names.begin());
+                std::lock_guard lock(g.mutex);
+                if(g.queue.size()<64) g.queue.push_back({commands[index],request.generation});
+                else g.feedback="Too many pending changes; try again.";
+            }else g.feedback="Unknown UI command ignored.";
+            g.ui.acknowledge(request.id);
         }
+    }catch(const std::exception& e){
+        if(!g.ui_error)log(VISE_LOG_WARN,std::string("VI-Stance UI request refused: ")+e.what());
+        g.ui_error=true;g.feedback="Could not read UI requests; retrying.";
     }
-    constexpr std::array<const char*,6> labels={"Save this vehicle's profile","Reload profile","Reset all six adjustments","Delete profile",
-        "Capture wheel diagnostics","Show current values in vise.log"};
-    for(unsigned i=0;i<labels.size();++i) if(!add(labels[i],"Edits the selected car only. Saved profiles are keyed by model + plate.",commands[commands.size()-6+i])) {detach_menu();return;}
-    publish_controls();
-    log(VISE_LOG_INFO,"VI-Stance menu attached; guarded per-instance geometry backend ready");
 }
 void status() {
     if (!g.identity) { log(VISE_LOG_WARN,"VI-Stance: no four-wheel vehicle with readable model + plate"); return; }
@@ -179,21 +138,9 @@ void status() {
      <<" front_camber_tenths="<<g.pending.front_camber_tenths<<" rear_camber_tenths="<<g.pending.rear_camber_tenths
      <<" geometry_applied="<<g.geometry_applied;
     log(VISE_LOG_INFO,s.str());
-    publish_controls();
-    if(g.menu && !g.items.empty() && !g.controls) {
-        std::ostringstream title,description;
-        title<<"H F "<<g.pending.front_height_mm<<" R "<<g.pending.rear_height_mm
-             <<" | T F "<<g.pending.front_track_width_mm<<" R "<<g.pending.rear_track_width_mm<<" mm"
-             <<" | C F "<<std::fixed<<std::setprecision(1)<<g.pending.front_camber_tenths/10.0
-             <<" R "<<g.pending.rear_camber_tenths/10.0<<" deg";
-        description<<"Plate "<<g.identity->plate<<" - "<<(g.geometry_applied?"adjustments applied":"adjustments not applied")
-                   <<". H = ride height, T = track width, C = camber, F = front, R = rear.";
-        g.menu->unregister_item(g.items.back());
-        MenuHandle summary{};
-        if(g.menu->register_action(page_id,title.str().c_str(),description.str().c_str(),on_action,
-            const_cast<Command*>(&commands.back()),&summary)==VISE_OK) g.items.back()=summary;
-    }
+    publish_ui();
 }
+
 void apply_pending() {
     if(!g.profile_loaded) throw std::runtime_error("Profile read pending; retrying automatically");
     std::string error;
@@ -231,7 +178,7 @@ void invalidate_selection() noexcept {
     if (g.identity) g.selection.advance();
     g.identity.reset(); g.observation={}; g.pending={};
     g.profile_loaded=false;
-    publish_controls();
+    publish_ui();
 }
 bool same_instance(const VehicleObservation& a,const VehicleObservation& b) noexcept {
     return a.handle.lo==b.handle.lo && a.handle.hi==b.handle.hi && a.address==b.address &&
@@ -320,6 +267,7 @@ bool refresh_vehicle() {
             if(!bind_geometry(g.observation,g.geometry,error)) log(VISE_LOG_WARN,"VI-Stance geometry unavailable: "+error);
         }
         try {apply_pending();}catch(const std::exception& e){log(VISE_LOG_WARN,e.what());}
+        g.feedback=g.geometry_applied?"Settings applied.":"Waiting for vehicle geometry...";
         status();
     }
     g.observation=std::move(now);
@@ -367,18 +315,19 @@ void execute(Command cmd) {
     case Command::RearCamberDown: g.pending.rear_camber_tenths=std::max(kMinCamberTenths,g.pending.rear_camber_tenths-1); break;
     case Command::Save:
         if(!g.geometry_applied) throw std::runtime_error("Geometry not applied; refusing to save a misleading profile");
-        g.store->save(*g.identity,g.pending); log(VISE_LOG_INFO,"VI-Stance applied profile saved"); break;
+        g.store->save(*g.identity,g.pending);g.feedback="Profile saved.";log(VISE_LOG_INFO,"VI-Stance applied profile saved");break;
     case Command::Load: {
         const auto loaded=g.store->load(*g.identity);
         if (!loaded) {
+            g.feedback="No saved profile for this vehicle.";
             log(VISE_LOG_WARN,"VI-Stance: no saved profile; prepared values retained");
             return;
         }
-        g.pending=*loaded;
+        g.pending=*loaded;g.feedback="Profile reloaded.";
         break;
     }
-    case Command::Reset: g.pending={}; break;
-    case Command::Erase: g.store->erase(*g.identity); g.pending={}; break;
+    case Command::Reset: g.pending={};g.feedback="All six settings reset.";break;
+    case Command::Erase: g.store->erase(*g.identity);g.pending={};g.feedback="Profile deleted; settings reset.";break;
     case Command::Capture: {
         VehicleObservation captured;
         if (!observe_vehicle(g.observation.handle,captured,true)) throw std::runtime_error("Vehicle disappeared before capture");
@@ -393,14 +342,15 @@ void execute(Command cmd) {
     }
     if(cmd!=Command::Save && cmd!=Command::Capture && cmd!=Command::Status) {
         apply_pending();
+        if(cmd<Command::Save)g.feedback="Setting updated.";
     }
     status();
 }
 void VISE_CALL on_tick(void*, double dt) {
     try {
         dt=std::isfinite(dt) ? std::clamp(dt,0.0,1.0) : 0.5;
-        g.menu_retry+=dt; g.elapsed+=dt;
-        if (!g.menu && g.menu_retry>=1) { g.menu_retry=0; attach_menu(); }
+        g.ui_poll+=dt;g.elapsed+=dt;
+        if(g.ui_poll>=0.05){g.ui_poll=0;poll_ui();}
         std::deque<SelectedCommand<Command>> batch;
         { std::lock_guard lock(g.mutex); batch.swap(g.queue); }
         if (g.elapsed<0.5 && batch.empty()) return;
@@ -409,25 +359,29 @@ void VISE_CALL on_tick(void*, double dt) {
         if(switching && *switching) {invalidate_selection();return;}
         discover_last_vehicle();
         maintain_retained(); // Also runs while the player is on foot.
-        if (!refresh_vehicle()) return;
+        if (!refresh_vehicle()) {publish_ui();return;}
         {
             const bool was_applied=g.geometry_applied;
             try {apply_pending();}
             catch(const std::exception& e) {if(was_applied) log(VISE_LOG_WARN,e.what());}
         }
-        publish_controls();
+        publish_ui();
         for (const auto& command:batch) {
             const auto disposition=execute_selected(g.selection,command,
                 [](Command action) { execute(action); },
                 [](const char* error) {
+                    g.feedback="Change could not be applied. Your prepared values are retained.";
                     log(VISE_LOG_ERROR,std::string("VI-Stance command refused; prepared values retained: ")+error);
                 });
-            if (disposition==CommandDisposition::Stale)
+            if (disposition==CommandDisposition::Stale) {
+                g.feedback="Vehicle changed; previous action ignored.";
                 log(VISE_LOG_WARN,"VI-Stance: ignored action for a previous vehicle selection");
+            }
             // Later actions in this batch may depend on the failed one (for
             // example Load followed by Save); do not execute them blindly.
             if (disposition==CommandDisposition::Failed) break;
         }
+        publish_ui();
     } catch (const std::exception& e) {
         invalidate_selection(); // Never keep a previous car on an observation/tick failure.
         log(VISE_LOG_ERROR,std::string("VI-Stance observation/tick refused: ")+e.what());
@@ -441,23 +395,24 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
         if (const auto rc=api.check();rc!=VISE_OK) return rc;
         if (!api.has_capability("script_tick")) return VISE_ERR_NOT_SUPPORTED;
         if (g.host) return VISE_ERR_ALREADY_REGISTERED;
-        if (const auto rc=vise::fill_info(info,"vi-stance","0.5.0-lab","TeamX");rc!=VISE_OK) return rc;
+        if (const auto rc=vise::fill_info(info,"vi-stance","0.6.0-lab","TeamX");rc!=VISE_OK) return rc;
         g.home=module_home(); g.store=std::make_unique<ProfileStore>(g.home/"profiles");
         g.host=host;
+        try {g.ui.start(g.home);}catch(const std::exception& e){log(VISE_LOG_WARN,std::string("VI-Stance UI startup: ")+e.what());}
         if (const auto rc=api.register_tick(on_tick,nullptr,&g.tick);rc!=VISE_OK) { g.host=nullptr; return rc; }
         log(VISE_LOG_INFO,"VI-Stance loaded: persistent model+plate height, total track width and camber; shared handling untouched");
+        publish_ui();
         return VISE_OK;
     } catch (...) { g.host=nullptr; return VISE_ERR_INTERNAL; }
 }
 VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
     if (g.host!=host) return;
-    detach_menu();
     vise::Host(host).unregister_tick(g.tick);
     // Never call game thunks from a non-script shutdown thread. During normal
     // gameplay only explicit Reset/Delete restore a car to its baseline.
     g.geometry={};g.retained.clear();g.identity.reset();g.observation={};
     g.pending={};g.applied={};g.geometry_applied=false;g.selection.advance();
     g.profile_loaded=false;g.player={};
-    g.elapsed=0;g.menu_retry=0;g.store.reset(); g.host=nullptr;
+    g.elapsed=0;g.ui_poll=0;g.store.reset();publish_ui(false);g.host=nullptr;
     std::lock_guard lock(g.mutex); g.queue.clear();
 }

@@ -1,0 +1,215 @@
+-- VI-Stance dedicated UI. Uses ONLY the official VISE Luau APIs.
+-- Installed as a template; the C++ backend fills its own read-only snapshot
+-- address/session at startup. No VISE core/menu binary is patched or replaced.
+local ADDRESS = "@STANCE_ADDRESS@"
+local SESSION = "@STANCE_SESSION@"
+local visible = false
+local selected = 1
+local confirmDelete = false
+local nextId = 0
+local pending = {}
+local dirty = false
+local localMessage = ""
+local clock = 0
+local repeats = {}
+local state = { online = false, selected = false, loaded = false, applied = false,
+    values = {0, 0, 0, 0, 0, 0}, generation = "0000000000000000", ack = 0,
+    plate = "", model = "", feedback = "Waiting for VI-Stance" }
+
+local rows = {
+    {label = "Front ride height", key = "front_height", camber = false},
+    {label = "Front camber", key = "front_camber", camber = true},
+    {label = "Front width", key = "front_width", camber = false},
+    {label = "Rear ride height", key = "rear_height", camber = false},
+    {label = "Rear camber", key = "rear_camber", camber = true},
+    {label = "Rear width", key = "rear_width", camber = false},
+}
+local actions = {
+    {label = "Save profile", command = "save"},
+    {label = "Reload profile", command = "load"},
+    {label = "Reset all", command = "reset"},
+    {label = "Delete profile", command = "erase"},
+}
+
+local function textAt(bytes, offset, length)
+    return (string.gsub(buffer.readstring(bytes, offset, length), "%z.*", ""))
+end
+
+local function snapshot()
+    local bytes = vise.memory.read(ADDRESS, 256)
+    if not bytes then return nil end
+    local revision = buffer.readu32(bytes, 0)
+    if revision % 2 ~= 0 or buffer.readu32(bytes, 4) ~= 0x56535436
+        or buffer.readu32(bytes, 8) ~= 1 or textAt(bytes, 52, 16) ~= SESSION then
+        return nil
+    end
+    local after = vise.memory.read(ADDRESS, 4)
+    if not after or buffer.readu32(after, 0) ~= revision then return nil end
+    local flags = buffer.readu32(bytes, 12)
+    local values = {}
+    for i = 1, 6 do values[i] = buffer.readi32(bytes, 20 + (i - 1) * 4) end
+    return {
+        online = bit32.band(flags, 1) ~= 0,
+        selected = bit32.band(flags, 2) ~= 0,
+        loaded = bit32.band(flags, 4) ~= 0,
+        applied = bit32.band(flags, 8) ~= 0,
+        ack = buffer.readu32(bytes, 16), values = values,
+        generation = string.format("%08x%08x", buffer.readu32(bytes, 48), buffer.readu32(bytes, 44)),
+        plate = textAt(bytes, 68, 9), model = textAt(bytes, 80, 16),
+        feedback = textAt(bytes, 96, 128),
+    }
+end
+
+-- Restore only unacknowledged requests from THIS backend session after a UI
+-- hot reload. Old game sessions and old car selections cannot be replayed.
+local stored = vise.storage.get("commands")
+if type(stored) == "table" then
+    for _, request in ipairs(stored) do
+        if type(request) == "table" and request.session == SESSION and type(request.id) == "number" then
+            nextId = math.max(nextId, request.id)
+            if #pending < 32 then table.insert(pending, request) end
+        end
+    end
+end
+
+local function enqueue(command)
+    if not state.online or not state.selected or not state.loaded then
+        localMessage = "Enter a supported four-wheel car first."
+        return
+    end
+    if #pending >= 32 then localMessage = "Waiting for pending changes..." return end
+    nextId = math.max(nextId, state.ack) + 1
+    table.insert(pending, {id = nextId, session = SESSION, generation = state.generation, command = command})
+    dirty = true
+    localMessage = ""
+end
+
+local function action(index)
+    if index == 4 and not confirmDelete then
+        confirmDelete = true
+        localMessage = "Press Delete profile again to confirm."
+        return
+    end
+    enqueue(actions[index].command)
+    confirmDelete = false
+end
+
+local function repeatInput(key, pad)
+    local down = vise.input.is_down(key) or (pad and vise.input.pad_is_down(pad))
+    local entry = repeats[key]
+    if not down then repeats[key] = nil return false end
+    if not entry then repeats[key] = {next = clock + 0.35} return true end
+    if clock >= entry.next then entry.next = clock + 0.09 return true end
+    return false
+end
+
+vise.on_tick(function(dt)
+    clock += math.clamp(dt or 0, 0, 1)
+    local latest = snapshot()
+    if latest then
+        if latest.generation ~= state.generation then confirmDelete = false end
+        state = latest
+        nextId = math.max(nextId, state.ack)
+        local remaining = {}
+        for _, request in ipairs(pending) do
+            if request.id > state.ack then table.insert(remaining, request) end
+        end
+        if #remaining ~= #pending then pending = remaining dirty = true end
+    else
+        state.online = false
+    end
+    if vise.input.just_pressed("F6") then
+        visible = not visible
+        confirmDelete = false
+        repeats = {}
+    end
+    if visible then
+        if vise.input.just_pressed("ESCAPE") or vise.input.pad_just_pressed("B") then
+            visible = false
+            confirmDelete = false
+        else
+            if repeatInput("UP", "DPAD_UP") then selected = (selected + 8) % 10 + 1 confirmDelete = false end
+            if repeatInput("DOWN", "DPAD_DOWN") then selected = selected % 10 + 1 confirmDelete = false end
+            if selected <= 6 then
+                if repeatInput("LEFT", "DPAD_LEFT") then enqueue(rows[selected].key .. "_down") end
+                if repeatInput("RIGHT", "DPAD_RIGHT") then enqueue(rows[selected].key .. "_up") end
+            end
+            if vise.input.just_pressed("ENTER") or vise.input.pad_just_pressed("A") then
+                if selected <= 6 then enqueue(rows[selected].key .. "_reset") else action(selected - 6) end
+            end
+            if vise.input.is_down("CTRL") and vise.input.just_pressed("S") then enqueue("save") end
+        end
+    end
+    -- Render callbacks only enqueue. Disk persistence is event-driven on the
+    -- script tick, never per rendered frame, and never writes vehicle profiles.
+    if dirty then
+        local ok = vise.storage.set("commands", #pending > 0 and pending or nil)
+        if ok then dirty = false else localMessage = "Could not send changes; retrying." end
+    end
+end)
+
+local function rowText(index, row, value)
+    local label = (selected == index and "> " or "  ") .. row.label
+    local ok, left = pcall(vise.ui.measure_text, label)
+    local okValue, right = pcall(vise.ui.measure_text, value)
+    local okSpace, space = pcall(vise.ui.measure_text, " ")
+    if ok and okValue and okSpace and space > 0 then
+        return label .. string.rep(" ", math.clamp(math.floor((220 - left - right) / space), 1, 80)) .. value
+    end
+    return string.format("%s %-18s %8s", selected == index and ">" or " ", row.label, value)
+end
+
+vise.ui.on_hud(function()
+    if not visible then return end
+    vise.ui.push_color("window_bg", 0.035, 0.055, 0.09, 0.97)
+    vise.ui.push_color("title_bg", 0.06, 0.19, 0.30, 1)
+    vise.ui.push_color("border", 0.14, 0.64, 0.83, 0.9)
+    vise.ui.push_color("button", 0.08, 0.19, 0.27, 1)
+    vise.ui.push_color("button_hover", 0.12, 0.42, 0.58, 1)
+    vise.ui.window("VI-Stance", function()
+        if not state.online then vise.ui.text("VI-Stance is not ready.")
+        elseif not state.selected then vise.ui.text("Enter a supported four-wheel car.")
+        else
+            vise.ui.text("Vehicle: " .. state.plate)
+            vise.ui.text(state.applied and "Settings applied" or "Waiting for vehicle geometry...")
+        end
+        vise.ui.separator()
+        for i, row in ipairs(rows) do
+            if i == 1 then vise.ui.text("FRONT") elseif i == 4 then vise.ui.separator() vise.ui.text("REAR") end
+            local value = "--"
+            if state.selected then
+                value = row.camber and string.format("%.1f deg", state.values[i] / 10) or string.format("%d mm", state.values[i])
+            end
+            vise.ui.push_color("text", selected == i and 0.35 or 0.90, selected == i and 0.87 or 0.93, 1, 1)
+            vise.ui.text(rowText(i, row, value))
+            vise.ui.same_line()
+            if vise.ui.button("RESET##" .. row.key) then enqueue(row.key .. "_reset") end
+            vise.ui.same_line()
+            if vise.ui.button("-##" .. row.key) then enqueue(row.key .. "_down") end
+            vise.ui.same_line()
+            if vise.ui.button("+##" .. row.key) then enqueue(row.key .. "_up") end
+            vise.ui.pop_color(1)
+        end
+        vise.ui.separator()
+        for i, item in ipairs(actions) do
+            local label = item.label
+            if i == 4 and confirmDelete then label = "Confirm deletion" end
+            if selected == i + 6 then label = "> " .. label end
+            if vise.ui.button(label .. "##action" .. tostring(i)) then action(i) end
+            if i < #actions then vise.ui.same_line() end
+        end
+        if localMessage ~= "" then vise.ui.text(localMessage)
+        elseif #pending > 0 then vise.ui.text("Applying changes...")
+        elseif state.feedback ~= "" then vise.ui.text(state.feedback) end
+        vise.ui.separator()
+        vise.ui.text("F6: close  |  Up/Down: select  |  Left/Right: adjust")
+        vise.ui.text("Enter/A: RESET or selected action  |  Ctrl+S: save")
+        vise.ui.text("Height/width: 5 mm  |  Camber: 0.1 deg")
+        if vise.ui.button("Close##stance") then visible = false confirmDelete = false end
+    end, {x = 40, y = 110, w = 640, h = 0, auto_resize = true, no_resize = true})
+    vise.ui.pop_color(5)
+end)
+
+vise.on_unload(function()
+    visible = false
+end)

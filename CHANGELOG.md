@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.6.0-alpha.1 — dedicated UI, official VISE unchanged
+
+- Remove the modified VISE Menu companion and its build/distribution path.
+- Dedicated F6 window using the official VISE Luau UI APIs: six value rows with
+  RESET/minus/plus, keyboard/gamepad navigation and profile actions.
+- Retain C++ geometry, transition recovery and existing profile formats.
+- Add a session-bound, acknowledged UI command channel and read-only versioned
+  snapshot; stale-car commands and previous game-session requests are rejected.
+- UI render callbacks never call game natives or write vehicle profiles.
+- Seven CPU suites plus actual UI/backend integration using the unmodified official
+  Luau runtime pass offline. Standalone layout rendered; live input/mission checks pending.
+
 ## v0.5.0-alpha.1 — transition recovery and compact controls
 
 - Recover verified per-wheel bindings after suspension/rig reconstruction,

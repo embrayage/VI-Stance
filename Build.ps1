@@ -28,6 +28,10 @@ if ($Install) {
     }
     if ($active) { throw 'Close the laboratory before replacing its plugin' }
     $plugins = Join-Path $lab 'plugins'
+    if (-not (Test-Path -LiteralPath (Join-Path $plugins 'vise-luau.asi'))) { throw 'Install the official VISE Luau plugin first; VI-Stance does not replace VISE components' }
     New-Item -ItemType Directory -Path $plugins -Force | Out-Null
     Copy-Item -LiteralPath 'build/Release/vi-stance.asi' -Destination (Join-Path $plugins 'vi-stance.asi')
+    $stanceUi = Join-Path $plugins 'vi-stance/ui'
+    New-Item -ItemType Directory -Path $stanceUi -Force | Out-Null
+    Copy-Item -LiteralPath 'ui/vi_stance.luau' -Destination (Join-Path $stanceUi 'vi_stance.luau')
 }

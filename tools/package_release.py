@@ -1,4 +1,4 @@
-"""Package VI-Stance, optional real VISE menu companion, and licenses; no game/test binaries."""
+"""Package only VI-Stance and its dedicated UI. Never distribute modified VISE components."""
 from pathlib import Path
 import argparse
 import hashlib
@@ -9,8 +9,7 @@ import zipfile
 
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--version', default='v0.5.0-alpha.1')
-parser.add_argument('--with-menu-support',action='store_true')
+parser.add_argument('--version', default='v0.6.0-alpha.1')
 parser.add_argument('--binary', type=Path, default=root/'build/Release/vi-stance.asi')
 parser.add_argument('--out', type=Path, default=root/'dist')
 args = parser.parse_args()
@@ -29,11 +28,10 @@ files = {
     'plugins/vi-stance/licenses/VISE-MIT.txt': root/'vendor/VISE/LICENSE',
     'plugins/vi-stance/docs/profiles.md': root/'docs/profiles.md',
     'plugins/vi-stance/docs/geometry.md': root/'docs/geometry.md',
+    'plugins/vi-stance/docs/ui.md': root/'docs/ui.md',
+    'plugins/vi-stance/ui/vi_stance.luau': root/'ui/vi_stance.luau',
 }
-if args.with_menu_support:
-    files['plugins/vise-menu.asi']=root/'build/menu-support/menu/Release/vise-menu.asi'
-    files['plugins/vi-stance/licenses/ImGui-MIT.txt']=root/'build/menu-support/_deps/vise_imgui-src/LICENSE.txt'
-    assert files['plugins/vise-menu.asi'].read_bytes().startswith(b'MZ')
+assert not any(Path(name).name in {'vise-menu.asi','vise-luau.asi','vise_core.dll','xinput1_4.dll'} for name in files)
 args.out.mkdir(parents=True, exist_ok=True)
 archive = args.out/f'VI-Stance-{args.version}-windows-x64.zip'
 with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_DEFLATED) as z:

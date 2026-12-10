@@ -137,7 +137,7 @@ int main() {
         for(const auto& row:settings) {
             g.pending={-20,15,30,-10,-12,7};apply_pending();
             auto expected=g.pending;expected.*(row.field)=0;
-            on_control(const_cast<Setting*>(&row),0);on_tick(nullptr,0.01);
+            g.queue.push_back(g.selection.stamp(row.reset));on_tick(nullptr,0.01);
             check(g.pending==expected && cars[1].value==expected,"Per-setting RESET affected another field");
         }
         // A recreated last-player vehicle is discovered while on foot, without

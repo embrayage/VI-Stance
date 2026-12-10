@@ -27,8 +27,7 @@ vise_status_t VISE_CALL native(void*,uint64_t,vise_native_ctx_v1*) { ++native_ca
 }
 int wmain(int argc,wchar_t** argv) {
     try {
-        check(argc==3,"Expected plugin and fake-menu paths");
-        const auto menu=LoadLibraryW(argv[2]);check(menu!=nullptr,"Load fake menu (no graphics)");
+        check(argc==2,"Expected plugin path (no VISE menu dependency)");
         const auto module=LoadLibraryW(argv[1]);check(module!=nullptr,"Load stance plugin");
         const auto init=reinterpret_cast<vise_plugin_entry_fn>(GetProcAddress(module,"vise_plugin_init"));
         const auto shutdown=reinterpret_cast<vise_plugin_shutdown_fn>(GetProcAddress(module,"vise_plugin_shutdown"));
@@ -44,12 +43,7 @@ int wmain(int argc,wchar_t** argv) {
         check(registered==1 && tick,"Register script tick once");
         check(init(&host,&info)==VISE_ERR_ALREADY_REGISTERED,"Reject duplicate init");
         tick(tick_user,1.1);
-        const auto count=reinterpret_cast<unsigned(*)()>(GetProcAddress(menu,"fake_registered"));
-        const auto trigger=reinterpret_cast<void(*)()>(GetProcAddress(menu,"fake_trigger_all"));
-        const auto clean=reinterpret_cast<bool(*)()>(GetProcAddress(menu,"fake_clean"));
-        const bool inline_rows=GetProcAddress(menu,"vise_menu_get_controls_v1")!=nullptr;
-        check(count && trigger && clean && count()==(inline_rows?12u:24u),"Expected six inline rows or eighteen fallback actions, plus six profile/diagnostic actions");
-        trigger();tick(tick_user,0.01); // No current vehicle: refuse every staged action.
+        check(GetModuleHandleW(L"vise-menu.asi")==nullptr,"VI-Stance must not load or require a menu replacement");
         tick(tick_user,std::numeric_limits<double>::quiet_NaN());
         for(unsigned i=0;i<50;++i)tick(tick_user,1.0/60.0);
         check(native_calls==0,"Observer invoked natives without capability");
@@ -57,9 +51,9 @@ int wmain(int argc,wchar_t** argv) {
         for(const auto& l:logs)if(l.find("shared handling untouched")!=std::string::npos)guarded=true;
         check(guarded,"Missing geometry scope status");
         shutdown(&bad);check(unregistered==0,"Wrong owner unregistered tick");
-        shutdown(&host);check(unregistered==1 && clean(),"Plugin shutdown leaked callbacks");
-        FreeLibrary(module);FreeLibrary(menu);
-        std::cout<<"Plugin ABI/lifecycle/menu/absent-vehicle checks passed; no game or GPU.\n";
+        shutdown(&host);check(unregistered==1,"Plugin shutdown leaked callbacks");
+        FreeLibrary(module);
+        std::cout<<"Plugin ABI/lifecycle/absent-vehicle checks passed without VISE Menu; no game or GPU.\n";
         return 0;
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
 }
