@@ -50,6 +50,12 @@ int main(){
         store("{\"commands\":["+request(1,wire.session())+"]}");check(wire.poll().size()==1,"Matching session request delivery");
         wire.acknowledge(1);store("{\"commands\":["+request(1,wire.session())+","+request(2,wire.session())+"]}");
         const auto fresh=wire.poll();check(fresh.size()==1 && fresh[0].id==2,"Acknowledged request replay");
+        wire.acknowledge(2);
+        const auto old_time=std::filesystem::last_write_time(data/"vi_stance.json");
+        store("{\"commands\":["+request(3,wire.session())+"]}");
+        std::filesystem::last_write_time(data/"vi_stance.json",old_time);
+        const auto same_time=wire.poll();check(same_time.size()==1 && same_time[0].id==3,"Same-timestamp atomic replacement lost a UI command");
+        wire.acknowledge(3);
         auto other=wire.session();other[0]=other[0]=='0'?'1':'0';store("{\"commands\":["+request(3,other)+"]}");
         check(wire.poll().empty(),"Old backend session replay");
         check(!std::filesystem::exists(home/"profiles"),"UI transport touched vehicle profiles");

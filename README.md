@@ -6,9 +6,9 @@ VI-Stance is a Windows x64 C++ plugin for [VISE](https://github.com/letilav0/VIS
 Profiles are keyed by **model + license plate**. Tuned live cars retain their
 settings after exit, with guarded recovery across internal suspension rebuilds.
 
-## v0.6.0-alpha.1: no modified VISE distribution
+## v0.6.0-alpha.2: no modified VISE distribution
 
-The plugin reports `0.6.0-lab`. The old modified VISE Menu companion has been
+The plugin reports `0.6.0-alpha.2`. The old modified VISE Menu companion has been
 removed. This release contains **only our plugin, our UI template and docs**.
 It does not include or patch VISE core, VISE Menu, the Luau runtime, a runner,
 game assets, input bindings or personal profiles.
@@ -54,7 +54,7 @@ The current bootstrap uses the standard `plugins/` and `scripts/` runner layout.
 2. If you installed v0.5's modified menu, **restore the official VISE Menu**
    from VISE's own release or your original backup. Keep its personal settings.
 3. Install VISE's official Luau plugin and enable the settings above.
-4. Extract `VI-Stance-v0.6.0-alpha.1-windows-x64.zip` into the runner executable
+4. Extract `VI-Stance-v0.6.0-alpha.2-windows-x64.zip` into the runner executable
    directory, normally `Larp/bin/`.
 5. Launch normally and press **F6** to open VI-Stance.
 

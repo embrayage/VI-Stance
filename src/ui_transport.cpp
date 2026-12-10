@@ -76,7 +76,7 @@ std::vector<UiRequest> parse_ui_requests(std::string_view text){
 }
 void UiTransport::start(const std::filesystem::path& home){
     std::random_device random;
-    session_=hex((static_cast<std::uint64_t>(random())<<32)^random());acknowledged_=0;
+    session_=hex((static_cast<std::uint64_t>(random())<<32)^random());acknowledged_=0;last_requests_.clear();
     const auto scripts=home.parent_path().parent_path()/"scripts";
     ordinary_parent(scripts);ordinary_parent(scripts/".data");
     std::filesystem::create_directories(scripts);
@@ -124,11 +124,14 @@ std::vector<UiRequest> UiTransport::poll(){
     std::error_code error;const auto status=std::filesystem::symlink_status(requests_,error);
     if(error || !std::filesystem::exists(status))return {};
     if(!std::filesystem::is_regular_file(status))throw std::runtime_error("UI store is not an ordinary file");
-    const auto time=std::filesystem::last_write_time(requests_,error);if(error || time==mtime_)return {};
     if(std::filesystem::file_size(requests_)>16384)throw std::runtime_error("UI command store too large");
     std::ifstream input(requests_,std::ios::binary);if(!input)return {};
     std::string text(16385,'\0');input.read(text.data(),static_cast<std::streamsize>(text.size()));text.resize(static_cast<std::size_t>(input.gcount()));
-    auto requests=parse_ui_requests(text);mtime_=time;
+    // Atomic replacements can share the same NTFS timestamp (notably on
+    // fast/virtualized hosts). Compare the bounded contents, not mtime, so a
+    // final click is never silently lost until another UI action occurs.
+    if(text==last_requests_)return {};
+    auto requests=parse_ui_requests(text);last_requests_=std::move(text);
     std::erase_if(requests,[&](const UiRequest& request){return request.session!=session_ || request.id<=acknowledged_;});
     return requests;
 }

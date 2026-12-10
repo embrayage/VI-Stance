@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.6.0-alpha.2 — reliable rapid UI commands
+
+- Detect command-store changes by bounded contents rather than timestamps.
+  Fast atomic replacements can share an NTFS timestamp and must not drop a click.
+- Add an explicit same-timestamp replacement regression; retain session/ID replay
+  protection and old-vehicle command rejection.
+
 ## v0.6.0-alpha.1 — dedicated UI, official VISE unchanged
 
 - Remove the modified VISE Menu companion and its build/distribution path.

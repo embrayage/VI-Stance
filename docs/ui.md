@@ -24,7 +24,8 @@ values and enqueue named actions only. No raw vehicle pointers are exposed to UI
 UI actions are persisted on script ticks using official `vise.storage` to the
 UI's own sandboxed `.data/vi_stance.json`. Writes occur only for queued actions
 or acknowledgements, never per rendered frame. The backend polls for changes
-at most every 50 ms, validates the bounded JSON schema, session, monotonically
+at most every 50 ms, compares bounded contents (not file timestamps), validates
+the JSON schema, session, monotonically
 ordered request IDs and vehicle-selection epoch, then executes commands on its
 script tick. Unknown commands are ignored; old-session/acknowledged IDs cannot
 replay. A car change invalidates previously rendered actions rather than applying

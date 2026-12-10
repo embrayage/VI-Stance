@@ -43,7 +43,7 @@ public:
 private:
     std::string session_;
     std::filesystem::path requests_;
-    std::filesystem::file_time_type mtime_{};
+    std::string last_requests_;
     std::uint32_t acknowledged_{};
 };
 static_assert(sizeof(UiTransport::Snapshot)==UiTransport::snapshot_size);
