@@ -31,6 +31,7 @@ struct WheelBinding {
     std::uintptr_t wheel{}, runtime{}, info{}, root_x{};
     float original_height{}, applied_height{}, applied_width_shift{};
     float original_x{};
+    float applied_x{};
     WheelBasis original_basis{}, applied_basis{};
     bool left{};
 };
@@ -41,5 +42,9 @@ struct GeometryBinding {
 };
 bool bind_geometry(const VehicleObservation&, GeometryBinding&, std::string& error) noexcept;
 bool apply_geometry(GeometryBinding&, Profile adjustment, std::string& error) noexcept;
+bool recover_geometry(GeometryBinding&, const VehicleObservation&, std::string& error) noexcept;
+// Reconcile only verified replacement storage; never capture our own offset
+// as a new baseline. Also used by CPU-only lifetime regression tests.
+bool reconcile_wheel(const WheelBinding& previous, WheelBinding& replacement) noexcept;
 bool restore_geometry(GeometryBinding&, std::string& error) noexcept;
 }

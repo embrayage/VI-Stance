@@ -16,6 +16,25 @@ Despawn/replaced instances are forgotten. Native lowered-suspension mode still
 takes priority; temporary binding/override failures are retried without
 recapturing an adjusted baseline.
 
+### Transition recovery (0.5)
+
+Logical identity is handle + vehicle address + model + plate, independent of
+wheel/component replacement. A failed apply attempts a fresh guarded binding.
+Recognizable applied/original height, basis and track state are reconciled
+against the previous baseline before reapplying; offsets are not added on top
+of themselves. New verified replacement storage can carry new authored baselines.
+Unknown height/orientation overrides in unchanged storage remain refused.
+
+The active player ped is resolved directly. Player-switch transitions defer
+writes and invalidate queued UI actions without discarding desired settings.
+The last-player-vehicle native can discover a recreated saved car while on foot;
+unrelated world vehicles are not enumerated. Profile read failures and initially
+unavailable bindings keep their state and retry. Recovery logs identify the plate.
+
+The optional VISE menu companion adds a separate versioned row API, retaining
+the stock action/toggle ABI. UI callbacks only enqueue selection-stamped commands;
+all vehicle operations remain on script ticks. A row RESET affects one field only.
+
 ## Camber
 
 The supported executable is the Xbox Series `1.0.2.1` layout with PE timestamp

@@ -47,7 +47,8 @@ int wmain(int argc,wchar_t** argv) {
         const auto count=reinterpret_cast<unsigned(*)()>(GetProcAddress(menu,"fake_registered"));
         const auto trigger=reinterpret_cast<void(*)()>(GetProcAddress(menu,"fake_trigger_all"));
         const auto clean=reinterpret_cast<bool(*)()>(GetProcAddress(menu,"fake_clean"));
-        check(count && trigger && clean && count()==18,"Expected twelve axle adjustments and six profile/diagnostic actions");
+        const bool inline_rows=GetProcAddress(menu,"vise_menu_get_controls_v1")!=nullptr;
+        check(count && trigger && clean && count()==(inline_rows?12u:24u),"Expected six inline rows or eighteen fallback actions, plus six profile/diagnostic actions");
         trigger();tick(tick_user,0.01); // No current vehicle: refuse every staged action.
         tick(tick_user,std::numeric_limits<double>::quiet_NaN());
         for(unsigned i=0;i<50;++i)tick(tick_user,1.0/60.0);

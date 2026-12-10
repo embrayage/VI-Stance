@@ -9,10 +9,11 @@ separate implementation, not a GTA V plugin port.
 
 ## Experimental release
 
-The current prerelease is **v0.4.0-alpha.1**. The plugin reports `0.4.0-lab` internally.
+The current prerelease is **v0.5.0-alpha.1**. The plugin reports `0.5.0-lab` internally.
 
-- Five offline test suites cover profile storage/migration, selection lifetime,
-  persistent vehicle lifetime, geometry math, and plugin ABI/menu lifecycle.
+- Seven plugin suites plus two companion-menu suites and a real-binary ABI smoke
+  check cover profiles, lifetime/recovery, baseline math, row navigation and lifecycle.
+- A standalone rendered menu preview has been inspected. This is not an in-game test.
 - The earlier symmetric prototype was tested in-game on one SUV, including
   height/width changes, restoring original values, saving and reloading.
 - The earlier independent-axle version loaded its menu in-game, but a full live
@@ -35,6 +36,11 @@ The current prerelease is **v0.4.0-alpha.1**. The plugin reports `0.4.0-lab` int
   including unsaved edits; no baseline recapture on re-entry.
 - Profiles keyed by the model's 64-bit identifier and normalized license plate.
 - Automatic profile loading on first entry into a vehicle instance.
+- Guarded recovery when a mission or character transition rebuilds internal wheel
+  or suspension storage, preserving recognized baselines rather than stacking offsets.
+- Discovery of the game's last-player vehicle on foot when it has a matching saved
+  profile. This is not a world-wide vehicle scan.
+- Six compact rows with **RESET | - | +**, current values, and per-setting reset.
 - Save, reload, reset all six adjustments, and delete profile actions.
 - English menu, tooltips, messages and documentation.
 - Legacy symmetric profiles remain readable without automatic file rewriting.
@@ -52,16 +58,17 @@ and vice versa. Heights are offsets from the captured vehicle baseline.
 - Development and initial testing used a Larp 1.3.0-rc.1 MNK setup. Other runners
   and game builds have not been validated by this project.
 
-No game files, runner executable, VISE runtime, NVIDIA files, caches, personal
+No game files, runner executable, VISE core runtime, NVIDIA files, caches, personal
 profiles, or game memory captures are distributed here.
 
 ## Install
 
 1. Install VISE and VISE Menu from their official release.
 2. Close the game.
-3. Download `VI-Stance-v0.4.0-alpha.1-windows-x64.zip` from this repository's
+3. Back up your existing `plugins/vise-menu.asi`.
+4. Download `VI-Stance-v0.5.0-alpha.1-windows-x64.zip` from this repository's
    [Releases](https://github.com/embrayage/VI-Stance/releases).
-4. Extract it into the **runner executable's directory**. On a normal Larp
+5. Extract it into the **runner executable's directory**. On a normal Larp
    installation, that is `Larp/bin/`, where `larp.exe` is located.
 
 The resulting layout should include:
@@ -72,15 +79,17 @@ Larp/bin/
   xinput1_4.dll          # installed by VISE
   vise_core.dll         # installed by VISE
   plugins/
-    vise-menu.asi       # installed by VISE
+    vise-menu.asi       # inline-control companion supplied in the full bundle
     vi-stance.asi
 ```
 
 Do **not** put the plugin in the raw game/archive directory. Do not copy the
-development test fixture named `vise-menu.asi` from a build folder: use the real
-VISE Menu from VISE's release. The downloadable VI-Stance archive contains our
-`plugins/vi-stance.asi` plus documentation under `plugins/vi-stance/`, not that
-fixture. It does not overwrite the runner's documentation or VISE's menu.
+development test fixtures named `vise-menu.asi` from the plugin build folder.
+The full release includes a **real VISE Menu companion**, built from pinned MIT
+VISE v0.3.2 sources with an optional inline-control extension. It replaces only
+the menu plugin, not VISE core, its configuration, the runner or your profiles.
+Its source builder and dependency checksums are included here. With stock VISE
+Menu, VI-Stance falls back to grouped RESET/minus/plus actions on separate rows.
 
 VI-Stance does not change keyboard/mouse bindings. If the runner already supplies
 MNK input, VISE's separate MNK plugin is not required by VI-Stance.
@@ -90,11 +99,15 @@ MNK input, VISE's separate MNK plugin is not required by VI-Stance.
 1. Enter an existing four-wheel car.
 2. Press **F4** or **Insert**.
 3. Open **Extensions & Custom Menus → VI-Stance - prototype**.
-4. Use the front/rear height, track-width and camber actions.
+4. Select a height, camber or width row. **Left/Right** decrease/increase;
+   **Enter / gamepad A** performs **RESET** for that row only. This follows VISE's
+   keyboard/gamepad navigation; it does not add mouse capture.
 5. Select **Save this vehicle's profile** to keep all six values across sessions.
 
-The summary row uses **H** = height, **T** = track width, **C** = camber, **F** = front,
-and **R** = rear. Its description identifies the plate and application status.
+The order is front height, front camber, front width, rear height, rear camber,
+rear width. Each row shows its current value beside RESET, minus and plus.
+Rows are inactive when no supported vehicle is selected. Resetting one row
+does not touch the other five values or overwrite its saved profile.
 
 Negative camber leans the tire tops inward; positive camber leans them outward.
 Camber is an offset from the authored wheel bind, not an absolute alignment measurement.
@@ -105,8 +118,10 @@ Leaving the vehicle or entering another one no longer restores vanilla values.
 Each tracked live instance keeps its settings, including unsaved edits. Re-entry
 resumes those edits; use **Reload profile** to discard them for the saved version.
 Despawned/replaced instances are forgotten without writes to stale pointers.
-For a newly spawned instance, its saved profile loads when you first enter it;
-this plugin does not scan all NPC cars or prevent game despawning.
+For a newly spawned instance, its saved profile loads when you first enter it
+or when the game exposes it as the last-player vehicle. Profile read errors
+and initially unavailable geometry are retried, including after exit.
+This plugin does not scan all NPC cars or prevent game despawning.
 
 ## Profiles
 
@@ -125,7 +140,8 @@ not fall back to a model-wide profile. See [docs/profiles.md](docs/profiles.md).
 - Only the exact `1.0.2.1` layout and recognized four-wheel bindings are supported.
 - The game's native lowered-suspension mode takes priority.
 - No wheel-size adjustment or global/shared handling edits.
-- Only cars entered during this session are tracked; this is not a world-wide NPC tuner.
+- Entered cars and a saved last-player vehicle are tracked; other recreated cars
+  still need to be discovered by the game/current-vehicle path.
 - Extreme settings may clip or behave differently between models. The bounds
   are not a guarantee of correct collision/handling for every car.
 - Saving and reloading a profile does not make an unsupported binding valid.
@@ -153,6 +169,19 @@ Optional installation after building:
 
 The runner must be closed. This copies only our plugin, never the fake menu test
 fixture. Local developer paths may be kept in an ignored `build.local.json` file.
+
+Build the real inline-control companion separately (Python 3, CMake on PATH):
+
+```powershell
+python tools/build_menu_support.py
+./build/Release/menu_integration_tests.exe ./build/menu-support/menu/Release/vise-menu.asi ./build/Release/vi-stance.asi
+python tools/package_release.py --with-menu-support
+```
+
+This downloads checksum-pinned MIT VISE sources and ImGui, not game data. The
+companion output is `build/menu-support/menu/Release/vise-menu.asi`. Its two
+tests run automatically; `inline_preview.exe --out preview.png` renders a
+standalone sample. Never install a fake-menu fixture in place of this output.
 
 ## Reporting issues
 

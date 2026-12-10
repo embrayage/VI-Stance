@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.5.0-alpha.1 — transition recovery and compact controls
+
+- Recover verified per-wheel bindings after suspension/rig reconstruction,
+  preserving recognizable original baselines even when offsets were carried over.
+- Resolve the active protagonist and defer writes during player-switch transitions.
+- Retry failed profile reads and initially unavailable bindings, including on foot.
+- Discover saved last-player vehicles without requiring re-entry; no world scan.
+- Six inline rows: front height/camber/width, then rear height/camber/width.
+  Each has current value and RESET/minus/plus; Left/Right adjust, Enter/A resets
+  only that setting. Camber remains 0.1 degrees; height/width remain 5 mm.
+- Include an MIT VISE v0.3.2 menu companion for inline rows; stock-menu fallback
+  remains available. VISE core, MNK bindings and profile schema are unchanged.
+- Seven plugin suites, two menu suites and actual-plugin/companion ABI smoke check
+  pass offline; sample layout rendered. Exact live mission transitions remain untested.
+
 ## v0.4.0-alpha.1 — persistent stance and independent camber
 
 - Keep each tuned live vehicle's settings after exit or switching vehicles,

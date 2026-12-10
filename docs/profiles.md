@@ -53,4 +53,8 @@ Unsaved edits remain associated with the same live vehicle instance, preserving
 its original geometry baseline on re-entry. Reset clears all six runtime offsets;
 Delete also removes the saved profile. Reload explicitly replaces unsaved edits
 with the saved profile. A new/spawned instance loads its saved model + plate
-profile on first entry. Despawned instances are discarded, not kept alive.
+profile on first entry or when exposed by the game's last-player-vehicle native.
+Read errors are retried without substituting a zero-offset profile. Initially
+unavailable geometry retains its selected profile for later application on foot.
+Despawned instances are discarded, not kept alive. A different plate remains a
+different profile; this recovery does not enable a model-wide fallback.

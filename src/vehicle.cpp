@@ -132,7 +132,11 @@ bool observe_vehicle(vise::NativeHandle handle, VehicleObservation& out, bool ca
         RawObservation raw{};
         if (!base || !observe_raw(base, &handle, &raw)) return false;
         out.handle = handle; out.address = raw.address; out.component=raw.component; out.model = raw.model;
-        out.plate = raw.plate; out.wheel_count = raw.wheel_count;
+        // A temporarily blank/undecodable plate is an observation failure,
+        // not evidence that the tracked car has been replaced. Canonicalize
+        // before any lifetime comparison, including retained cars on foot.
+        out.plate = normalize_identity({raw.model,raw.plate}).plate;
+        out.wheel_count = raw.wheel_count;
         constexpr std::uint32_t ids[] = {30,31,32,33};
         for (unsigned i=0; i!=4; ++i) {
             auto& w = out.wheels[i]; w.hierarchy=ids[i]; w.address=raw.wheels[i];
@@ -202,6 +206,7 @@ bool read_binding(const VehicleObservation& vehicle, unsigned index, WheelBindin
     out.root_x=out.wheel+0xc60+static_cast<std::uintptr_t>(slot)*0x90;
     if (!read(out.root_x,x) || !std::isfinite(x) || std::abs(x)>5) return false;
     out.original_x=x;
+    out.applied_x=x;
     if (!read(out.root_x-0x30,out.original_basis) || !valid_basis(out.original_basis)) return false;
     out.applied_basis=out.original_basis;
     out.left=(flags&2)!=0;
@@ -292,6 +297,7 @@ bool apply_geometry(GeometryBinding& binding,Profile adjustment,std::string& err
                 w.applied_width_shift=target_shift[i];
                 rig_changed=true;
             }
+            w.applied_x=target_x[i];
             if(current_basis[i]!=target_basis[i]) {
                 if(!set_basis(w.root_x-0x30,target_basis[i])) {error="Wheel camber write failed";return false;}
                 w.applied_basis=target_basis[i];
@@ -309,6 +315,47 @@ bool apply_geometry(GeometryBinding& binding,Profile adjustment,std::string& err
         }
         return true;
     } catch(const std::exception& e) {error=e.what();return false;} catch(...) {return false;}
+}
+bool reconcile_wheel(const WheelBinding& old,WheelBinding& now) noexcept {
+    const auto close_scalar=[](float a,float b) {return std::abs(a-b)<0.00001f;};
+    const auto same_basis=[&](const WheelBasis& a,const WheelBasis& b) {
+        for(unsigned j=0;j<12;++j) if(!close_scalar(a[j],b[j])) return false;
+        return true;
+    };
+    const bool same_runtime=old.runtime==now.runtime && old.info==now.info;
+    const bool same_root=old.root_x==now.root_x;
+    const float current_height=now.original_height;
+    const bool known_height=close_scalar(current_height,old.original_height) || close_scalar(current_height,old.applied_height);
+    const bool known_basis=same_basis(now.original_basis,old.original_basis) || same_basis(now.original_basis,old.applied_basis);
+    if((same_runtime && !known_height) || (same_root && !known_basis)) return false;
+    if(known_height) now.original_height=old.original_height;
+    // now.applied_height and applied_basis remain the ACTUAL captured values
+    // so the next guarded apply can reconcile a reset or carried-over offset.
+    if(known_basis) now.original_basis=old.original_basis;
+    if(close_scalar(now.original_x,old.original_x)) {
+        now.original_x=old.original_x;now.applied_width_shift=0;
+    } else if(close_scalar(now.original_x,old.applied_x) || same_root) {
+        now.original_x=old.original_x;now.applied_width_shift=old.applied_width_shift;
+    }
+    return true;
+}
+bool recover_geometry(GeometryBinding& binding,const VehicleObservation& now,std::string& error) noexcept {
+    try {
+        const auto& old=binding.vehicle;
+        if(!binding.bound || now.handle.lo!=old.handle.lo || now.handle.hi!=old.handle.hi ||
+           now.address!=old.address || normalize_identity({now.model,now.plate})!=normalize_identity({old.model,old.plate})) {
+            error="Cannot recover a replaced vehicle identity";return false;
+        }
+        GeometryBinding replacement;
+        if(!bind_geometry(now,replacement,error)) return false;
+        for(unsigned i=0;i<4;++i) {
+            if(!reconcile_wheel(binding.wheels[i],replacement.wheels[i])) {
+                error="Unknown live suspension/orientation override; recovery deferred";return false;
+            }
+        }
+        binding=std::move(replacement);
+        return true;
+    }catch(...) {return false;}
 }
 bool restore_geometry(GeometryBinding& binding,std::string& error) noexcept {
     return !binding.bound || apply_geometry(binding,{},error);

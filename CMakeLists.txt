@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(VIStance VERSION 0.4.0 LANGUAGES CXX)
+project(VIStance VERSION 0.5.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -27,6 +27,10 @@ add_test(NAME stance_persistence COMMAND persistence_tests)
 add_executable(geometry_math_tests tests/geometry_math_tests.cpp)
 target_include_directories(geometry_math_tests PRIVATE include)
 add_test(NAME stance_geometry_math COMMAND geometry_math_tests)
+add_executable(recovery_math_tests tests/recovery_math_tests.cpp src/vehicle.cpp)
+target_include_directories(recovery_math_tests PRIVATE vendor/VISE/sdk/include)
+target_link_libraries(recovery_math_tests PRIVATE stance_profiles)
+add_test(NAME stance_recovery_math COMMAND recovery_math_tests)
 add_library(fake_menu MODULE tests/fake_menu.cpp)
 target_include_directories(fake_menu PRIVATE include vendor/VISE/sdk/include)
 set_target_properties(fake_menu PROPERTIES PREFIX "" SUFFIX ".asi" OUTPUT_NAME "vise-menu"
@@ -34,3 +38,13 @@ set_target_properties(fake_menu PROPERTIES PREFIX "" SUFFIX ".asi" OUTPUT_NAME "
 add_executable(plugin_host_tests tests/plugin_host_tests.cpp)
 target_include_directories(plugin_host_tests PRIVATE vendor/VISE/sdk/include)
 add_test(NAME stance_plugin_offline COMMAND plugin_host_tests $<TARGET_FILE:vi_stance> $<TARGET_FILE:fake_menu>)
+add_library(fake_inline_menu MODULE tests/fake_menu.cpp)
+target_include_directories(fake_inline_menu PRIVATE include vendor/VISE/sdk/include)
+target_compile_definitions(fake_inline_menu PRIVATE FAKE_INLINE_CONTROLS)
+set_target_properties(fake_inline_menu PROPERTIES PREFIX "" SUFFIX ".asi" OUTPUT_NAME "vise-menu"
+  ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/fake-inline-menu"
+  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/fake-inline-menu"
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/fake-inline-menu")
+add_test(NAME stance_inline_plugin_offline COMMAND plugin_host_tests $<TARGET_FILE:vi_stance> $<TARGET_FILE:fake_inline_menu>)
+add_executable(menu_integration_tests tests/menu_integration_tests.cpp)
+target_include_directories(menu_integration_tests PRIVATE include vendor/VISE/sdk/include)

@@ -9,5 +9,14 @@ at vendor/VISE/LICENSE and in the laboratory's bin/licenses/VISE.txt.
 src/vehicle.cpp adapts VISE's read-only entity/plate lookup sequence;
 include/vi_stance/menu_abi.hpp mirrors its public menu extension ABI.
 
+Optional inline-control menu companion
+-------------------------------------
+tools/build_menu_support.py builds the real VISE Menu from the same pinned MIT
+revision with VI-Stance's optional row extension. The original C11 extension
+table and other menu features are retained. The full release may include this
+modified vise-menu.asi; it is not the development test fixture.
+Dear ImGui v1.91.6 is used by this companion under MIT, copyright Omar Cornut
+and contributors. Its license is included as licenses/ImGui-MIT.txt in full bundles.
+
 No game executable, original game assets, shader caches or runtime memory dumps
 are needed in a source distribution of this mod. Do not distribute work/.

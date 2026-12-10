@@ -3,29 +3,35 @@
 #include "../src/plugin.cpp"
 #include <iostream>
 #include <map>
+#include <fstream>
 
 namespace {
 struct SimulatedCar {
     VehicleObservation observation;
     Profile value{};
     bool alive=true,available=true,readable=true;
+    unsigned generation{},bound_generation{};
     unsigned binds{},writes{};
 };
 std::map<std::uint64_t,SimulatedCar> cars;
 std::uint64_t occupied{};
 unsigned restores{};
+bool switching{};
+std::uint64_t last_vehicle{},active_ped=999;
 void check(bool value,const char* why) {if(!value) throw std::runtime_error(why);}
 vise_status_t VISE_CALL capability(void*,vise_str_view_t,int32_t* yes) { *yes=1;return VISE_OK; }
 vise_status_t VISE_CALL native(void*,uint64_t hash,vise_native_ctx_v1* ctx) {
     ctx->return_count=2;
     ctx->returns[0]=0;ctx->returns[1]=0;
     if(hash==vise::natives::PLAYER::GET_PLAYER_PED || hash==vise::natives::PLAYER::PLAYER_PED_ID) {
-        ctx->returns[0]=999;return VISE_OK;
+        ctx->returns[0]=active_ped;return VISE_OK;
     }
     if(hash==vise::natives::PED::GET_VEHICLE_PED_IS_USING) {
         ctx->returns[0]=occupied;return VISE_OK;
     }
     if(hash==vise::natives::PHYSICS::ACTIVATE_PHYSICS) return VISE_OK;
+    if(hash==vise::natives::STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS) {ctx->returns[0]=switching;return VISE_OK;}
+    if(hash==vise::natives::PLAYER::GET_PLAYERS_LAST_VEHICLE) {ctx->returns[0]=last_vehicle;return VISE_OK;}
     if(hash==vise::natives::ENTITY::DOES_ENTITY_EXIST) {
         const auto it=cars.find(ctx->args[0]);
         ctx->returns[0]=it!=cars.end() && it->second.alive;return VISE_OK;
@@ -48,14 +54,19 @@ bool observe_vehicle(vise::NativeHandle handle,VehicleObservation& out,bool) noe
 }
 bool geometry_bindings_verified() noexcept {return true;}
 bool bind_geometry(const VehicleObservation& o,GeometryBinding& out,std::string&) noexcept {
-    out={};out.vehicle=o;out.bound=true;++cars[o.handle.lo].binds;return true;
+    auto& car=cars[o.handle.lo];
+    if(!car.available) return false;
+    out={};out.vehicle=o;out.bound=true;car.bound_generation=car.generation;++car.binds;return true;
 }
 bool apply_geometry(GeometryBinding& binding,Profile p,std::string& error) noexcept {
     auto& car=cars[binding.vehicle.handle.lo];
-    if(!binding.bound || !car.alive || !same_instance(car.observation,binding.vehicle) || !car.available) {
+    if(!binding.bound || !car.alive || !same_instance(car.observation,binding.vehicle) || !car.available || car.bound_generation!=car.generation) {
         error="Simulated unavailable/recycled binding";return false;
     }
     car.value=p;++car.writes;return true;
+}
+bool recover_geometry(GeometryBinding& binding,const VehicleObservation& now,std::string& error) noexcept {
+    return binding.bound && same_instance(binding.vehicle,now) && bind_geometry(now,binding,error);
 }
 bool restore_geometry(GeometryBinding& binding,std::string& error) noexcept {
     ++restores;return apply_geometry(binding,{},error);
@@ -112,6 +123,41 @@ int main() {
         const auto other_before=cars[2].writes;
         cars[2].alive=false;step();
         check(g.retained.empty() && cars[2].writes==other_before,"Despawn wrote through stale pointers");
+        // Simulate a mission rebuilding internal wheel/suspension storage while
+        // preserving the car's logical handle/model/plate.
+        occupied=1;step();execute(Command::RearCamberDown);
+        const auto mission_profile=g.pending;
+        ++cars[1].generation;cars[1].value={};step();
+        check(g.geometry_applied && cars[1].value==mission_profile,"Mission rebuild remained stuck on stale bindings");
+        switching=true;const auto before_switch=cars[1].writes;step();
+        check(!g.identity && cars[1].writes==before_switch,"Character switch wrote during transition");
+        ++active_ped;++cars[1].generation;cars[1].value={};switching=false;step();
+        check(g.pending==mission_profile && cars[1].value==mission_profile,"Character switch lost desired settings/recovery");
+        // Every row reset must leave the other five offsets unchanged.
+        for(const auto& row:settings) {
+            g.pending={-20,15,30,-10,-12,7};apply_pending();
+            auto expected=g.pending;expected.*(row.field)=0;
+            on_control(const_cast<Setting*>(&row),0);on_tick(nullptr,0.01);
+            check(g.pending==expected && cars[1].value==expected,"Per-setting RESET affected another field");
+        }
+        // A recreated last-player vehicle is discovered while on foot, without
+        // forcing the player to re-enter it just to apply an existing profile.
+        g.store->save({123,"CAR A"},mission_profile);
+        cars[1].alive=false;make_car(3,123,"CAR A");occupied=0;last_vehicle=3;step();
+        check(!g.identity && cars[3].value==mission_profile,"Recreated last-player car did not load its saved profile on foot");
+        make_car(4,456,"LATEIO");last_vehicle=0;occupied=4;
+        g.store->save({456,"LATEIO"},mission_profile);
+        {std::ofstream broken(g.store->path_for({456,"LATEIO"}));broken<<"schema=3\n";}
+        step();check(!g.profile_loaded && !g.geometry_applied,"Corrupt initial profile silently applied zero offsets");
+        g.store->save({456,"LATEIO"},mission_profile);step();
+        check(g.geometry_applied && cars[4].value==mission_profile,"Profile read was not retried on the same selection");
+        make_car(5,789,"LATERIG");g.store->save({789,"LATERIG"},mission_profile);
+        cars[5].available=false;occupied=5;step();occupied=0;step();
+        cars[5].available=true;step();
+        check(cars[5].value==mission_profile,"Failed initial binding lost its profile when player exited");
+        for(const VehicleIdentity identity:std::array<VehicleIdentity,3>{{{123,"CAR A"},{456,"LATEIO"},{789,"LATERIG"}}})
+            g.store->erase(identity);
+        std::filesystem::remove(g.store->directory()); // Exact test-owned directory, now empty.
         g.host=nullptr;g.store.reset();
         std::cout<<"PASS: real tick exit/re-entry/switch persistence, 0.1-degree commands, reset, override recovery, despawn/recycled handles; simulated backend only\n";
         return 0;

@@ -13,3 +13,7 @@ jobs:
         run: cmake --build build --config Release --parallel 2
       - name: Offline tests (no game or GPU)
         run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
+      - name: Build inline-control VISE companion and test its navigation
+        run: python tools/build_menu_support.py
+      - name: Actual companion + VI-Stance ABI integration (no game/overlay)
+        run: ./build/Release/menu_integration_tests.exe ./build/menu-support/menu/Release/vise-menu.asi ./build/Release/vi-stance.asi
