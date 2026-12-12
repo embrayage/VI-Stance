@@ -17,6 +17,18 @@ inline WheelBasis camber_target(const WheelBasis& original, bool left, int tenth
     }
     return result;
 }
+inline WheelBasis wheel_basis_target(const WheelBasis& original,bool left,int camber_tenths,
+                                     int diameter_percent,int width_percent) noexcept {
+    auto scaled=original;
+    const float radial=static_cast<float>(diameter_percent)/100.0f;
+    const float lateral=static_cast<float>(width_percent)/100.0f;
+    // The local axle is X. Equal Y/Z scale changes the entire rim+tire
+    // diameter, preserving circular shape through spin; X changes wheel
+    // thickness, not the position/track. Preserve each vector's padding.
+    for(unsigned row=0;row<3;++row)for(unsigned j=0;j<3;++j)
+        scaled[row*4+j]*=row==0?lateral:radial;
+    return camber_target(scaled,left,camber_tenths);
+}
 constexpr float height_target(float original, int millimetres) noexcept {
     return original + static_cast<float>(millimetres)/1000.0f;
 }

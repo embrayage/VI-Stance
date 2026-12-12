@@ -26,6 +26,8 @@ enum class Command : std::size_t { FrontHeightUp, FrontHeightDown, RearHeightUp,
     FrontWidthUp, FrontWidthDown, RearWidthUp, RearWidthDown,
     FrontCamberUp, FrontCamberDown, RearCamberUp, RearCamberDown,
     FrontHeightReset, FrontCamberReset, FrontWidthReset, RearHeightReset, RearCamberReset, RearWidthReset,
+    FrontDiameterUp,FrontDiameterDown,FrontDiameterReset,RearDiameterUp,RearDiameterDown,RearDiameterReset,
+    FrontWheelWidthUp,FrontWheelWidthDown,FrontWheelWidthReset,RearWheelWidthUp,RearWheelWidthDown,RearWheelWidthReset,
     Save, Load, Reset, Erase, Capture, Status, Count };
 struct RetainedVehicle {
     GeometryBinding geometry;
@@ -67,6 +69,10 @@ constexpr std::array<Command,static_cast<std::size_t>(Command::Count)> commands 
     Command::FrontCamberUp,Command::FrontCamberDown,Command::RearCamberUp,Command::RearCamberDown,
     Command::FrontHeightReset,Command::FrontCamberReset,Command::FrontWidthReset,
     Command::RearHeightReset,Command::RearCamberReset,Command::RearWidthReset,
+    Command::FrontDiameterUp,Command::FrontDiameterDown,Command::FrontDiameterReset,
+    Command::RearDiameterUp,Command::RearDiameterDown,Command::RearDiameterReset,
+    Command::FrontWheelWidthUp,Command::FrontWheelWidthDown,Command::FrontWheelWidthReset,
+    Command::RearWheelWidthUp,Command::RearWheelWidthDown,Command::RearWheelWidthReset,
     Command::Save,Command::Load,Command::Reset,Command::Erase,Command::Capture,Command::Status
 };
 struct Setting {
@@ -74,14 +80,19 @@ struct Setting {
     Command reset,down,up;
     int Profile::* field;
     bool camber;
+    int neutral{};
 };
-constexpr std::array<Setting,6> settings={{
+constexpr std::array<Setting,10> settings={{
     {"Front ride height",Command::FrontHeightReset,Command::FrontHeightDown,Command::FrontHeightUp,&Profile::front_height_mm,false},
     {"Front camber",Command::FrontCamberReset,Command::FrontCamberDown,Command::FrontCamberUp,&Profile::front_camber_tenths,true},
-    {"Front width",Command::FrontWidthReset,Command::FrontWidthDown,Command::FrontWidthUp,&Profile::front_track_width_mm,false},
+    {"Front track",Command::FrontWidthReset,Command::FrontWidthDown,Command::FrontWidthUp,&Profile::front_track_width_mm,false},
+    {"Front diameter",Command::FrontDiameterReset,Command::FrontDiameterDown,Command::FrontDiameterUp,&Profile::front_wheel_diameter_percent,false,100},
+    {"Front wheel width",Command::FrontWheelWidthReset,Command::FrontWheelWidthDown,Command::FrontWheelWidthUp,&Profile::front_wheel_width_percent,false,100},
     {"Rear ride height",Command::RearHeightReset,Command::RearHeightDown,Command::RearHeightUp,&Profile::rear_height_mm,false},
     {"Rear camber",Command::RearCamberReset,Command::RearCamberDown,Command::RearCamberUp,&Profile::rear_camber_tenths,true},
-    {"Rear width",Command::RearWidthReset,Command::RearWidthDown,Command::RearWidthUp,&Profile::rear_track_width_mm,false}
+    {"Rear track",Command::RearWidthReset,Command::RearWidthDown,Command::RearWidthUp,&Profile::rear_track_width_mm,false},
+    {"Rear diameter",Command::RearDiameterReset,Command::RearDiameterDown,Command::RearDiameterUp,&Profile::rear_wheel_diameter_percent,false,100},
+    {"Rear wheel width",Command::RearWheelWidthReset,Command::RearWheelWidthDown,Command::RearWheelWidthUp,&Profile::rear_wheel_width_percent,false,100}
 }};
 void log(vise_log_level_t level, const std::string& message) noexcept {
     if (g.host && g.host->log) g.host->log(g.host->ctx,level,{message.data(),message.size()});
@@ -101,6 +112,10 @@ constexpr std::array<const char*,static_cast<std::size_t>(Command::Count)> comma
     "front_camber_up","front_camber_down","rear_camber_up","rear_camber_down",
     "front_height_reset","front_camber_reset","front_width_reset",
     "rear_height_reset","rear_camber_reset","rear_width_reset",
+    "front_diameter_up","front_diameter_down","front_diameter_reset",
+    "rear_diameter_up","rear_diameter_down","rear_diameter_reset",
+    "front_wheel_width_up","front_wheel_width_down","front_wheel_width_reset",
+    "rear_wheel_width_up","rear_wheel_width_down","rear_wheel_width_reset",
     "save","load","reset","erase","capture","status"
 };
 void publish_ui(bool online=true) noexcept {
@@ -146,6 +161,8 @@ void status() {
      <<" front_height_mm="<<g.pending.front_height_mm<<" rear_height_mm="<<g.pending.rear_height_mm
      <<" front_track_width_mm="<<g.pending.front_track_width_mm<<" rear_track_width_mm="<<g.pending.rear_track_width_mm
      <<" front_camber_tenths="<<g.pending.front_camber_tenths<<" rear_camber_tenths="<<g.pending.rear_camber_tenths
+     <<" front_diameter_percent="<<g.pending.front_wheel_diameter_percent<<" rear_diameter_percent="<<g.pending.rear_wheel_diameter_percent
+     <<" front_wheel_width_percent="<<g.pending.front_wheel_width_percent<<" rear_wheel_width_percent="<<g.pending.rear_wheel_width_percent
      <<" geometry_applied="<<g.geometry_applied;
     log(VISE_LOG_INFO,s.str());
     publish_ui();
@@ -305,6 +322,18 @@ void discover_last_vehicle() {
 void execute(Command cmd) {
     if (!g.identity) return;
     switch(cmd) {
+    case Command::FrontDiameterUp:g.pending.front_wheel_diameter_percent=std::min(kMaxWheelScalePercent,g.pending.front_wheel_diameter_percent+1);break;
+    case Command::FrontDiameterDown:g.pending.front_wheel_diameter_percent=std::max(kMinWheelScalePercent,g.pending.front_wheel_diameter_percent-1);break;
+    case Command::FrontDiameterReset:g.pending.front_wheel_diameter_percent=100;break;
+    case Command::RearDiameterUp:g.pending.rear_wheel_diameter_percent=std::min(kMaxWheelScalePercent,g.pending.rear_wheel_diameter_percent+1);break;
+    case Command::RearDiameterDown:g.pending.rear_wheel_diameter_percent=std::max(kMinWheelScalePercent,g.pending.rear_wheel_diameter_percent-1);break;
+    case Command::RearDiameterReset:g.pending.rear_wheel_diameter_percent=100;break;
+    case Command::FrontWheelWidthUp:g.pending.front_wheel_width_percent=std::min(kMaxWheelScalePercent,g.pending.front_wheel_width_percent+1);break;
+    case Command::FrontWheelWidthDown:g.pending.front_wheel_width_percent=std::max(kMinWheelScalePercent,g.pending.front_wheel_width_percent-1);break;
+    case Command::FrontWheelWidthReset:g.pending.front_wheel_width_percent=100;break;
+    case Command::RearWheelWidthUp:g.pending.rear_wheel_width_percent=std::min(kMaxWheelScalePercent,g.pending.rear_wheel_width_percent+1);break;
+    case Command::RearWheelWidthDown:g.pending.rear_wheel_width_percent=std::max(kMinWheelScalePercent,g.pending.rear_wheel_width_percent-1);break;
+    case Command::RearWheelWidthReset:g.pending.rear_wheel_width_percent=100;break;
     case Command::FrontHeightReset: g.pending.front_height_mm=0; break;
     case Command::FrontCamberReset: g.pending.front_camber_tenths=0; break;
     case Command::FrontWidthReset: g.pending.front_track_width_mm=0; break;
@@ -336,7 +365,7 @@ void execute(Command cmd) {
         g.pending=*loaded;g.feedback="Profile reloaded.";
         break;
     }
-    case Command::Reset: g.pending={};g.feedback="All six settings reset.";break;
+    case Command::Reset: g.pending={};g.feedback="All ten settings reset.";break;
     case Command::Erase: g.store->erase(*g.identity);g.pending={};g.feedback="Profile deleted; settings reset.";break;
     case Command::Capture: {
         VehicleObservation captured;
@@ -405,7 +434,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
         if (const auto rc=api.check();rc!=VISE_OK) return rc;
         if (!api.has_capability("script_tick")) return VISE_ERR_NOT_SUPPORTED;
         if (g.host) return VISE_ERR_ALREADY_REGISTERED;
-        if (const auto rc=vise::fill_info(info,"vi-stance","0.6.1-alpha.1","TeamX");rc!=VISE_OK) return rc;
+        if (const auto rc=vise::fill_info(info,"vi-stance","0.7.0-alpha.1","TeamX");rc!=VISE_OK) return rc;
         g.home=module_home(); g.store=std::make_unique<ProfileStore>(g.home/"profiles");
         g.host=host;
         const auto input_coverage=g.input.install();

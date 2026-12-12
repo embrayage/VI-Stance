@@ -85,7 +85,9 @@ int main() {
         occupied=1;step();check(g.identity.has_value(),"Initial selection unavailable");
         execute(Command::FrontHeightDown);execute(Command::RearWidthUp);
         execute(Command::FrontCamberDown);execute(Command::RearCamberUp);
-        const Profile tuned{-5,0,0,5,-1,1};
+        execute(Command::FrontDiameterUp);execute(Command::RearDiameterDown);
+        execute(Command::FrontWheelWidthDown);execute(Command::RearWheelWidthUp);
+        const Profile tuned{-5,0,0,5,-1,1,101,99,99,101};
         check(cars[1].value==tuned,"Camber commands must change only the selected axle by 0.1 degree");
         check(!std::filesystem::exists(g.store->directory()),"Unsaved edits wrote a profile");
         const auto stale=g.selection.stamp(Command::Reset);
@@ -102,7 +104,7 @@ int main() {
         for(unsigned n=0;n<100;++n) {occupied=0;step();occupied=1;step();}
         check(cars[1].binds==1 && cars[1].value==tuned,"Repeated exit/re-entry accumulated/rebound offsets");
         execute(Command::Reset);
-        check(cars[1].value==Profile{},"Explicit Reset failed to zero all six offsets");
+        check(cars[1].value==Profile{},"Explicit Reset failed to restore all ten values (scales to 100 percent)");
         check(cars[2].value==Profile{0,0,0,0,0,-1},"Reset changed another car");
         for(unsigned n=0;n<200;++n) execute(Command::FrontCamberDown);
         check(g.pending.front_camber_tenths==-150 && g.pending.rear_camber_tenths==0,"Negative camber clamp/axle isolation");
@@ -135,11 +137,15 @@ int main() {
         check(g.pending==mission_profile && cars[1].value==mission_profile,"Character switch lost desired settings/recovery");
         // Every row reset must leave the other five offsets unchanged.
         for(const auto& row:settings) {
-            g.pending={-20,15,30,-10,-12,7};apply_pending();
-            auto expected=g.pending;expected.*(row.field)=0;
+            g.pending={-20,15,30,-10,-12,7,110,95,120,90};apply_pending();
+            auto expected=g.pending;expected.*(row.field)=row.neutral;
             g.queue.push_back(g.selection.stamp(row.reset));on_tick(nullptr,0.01);
             check(g.pending==expected && cars[1].value==expected,"Per-setting RESET affected another field");
         }
+        for(unsigned n=0;n<200;++n)execute(Command::FrontDiameterDown);
+        check(g.pending.front_wheel_diameter_percent==75,"Minimum diameter clamp");
+        for(unsigned n=0;n<200;++n)execute(Command::RearWheelWidthUp);
+        check(g.pending.rear_wheel_width_percent==150 && g.pending.front_wheel_width_percent==120,"Wheel-width clamp/axle isolation");
         // A recreated last-player vehicle is discovered while on foot, without
         // forcing the player to re-enter it just to apply an existing profile.
         g.store->save({123,"CAR A"},mission_profile);

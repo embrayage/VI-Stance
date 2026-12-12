@@ -70,6 +70,10 @@ int main() {
         validate_profile({100,-100,100,-100});
         validate_profile({0,0,0,0,-150,150});
         validate_profile({0,0,0,0,150,-150});
+        validate_profile({0,0,0,0,0,0,75,150,150,75});
+        for(const Profile p:std::vector<Profile>{{0,0,0,0,0,0,74,100,100,100},{0,0,0,0,0,0,100,151,100,100},
+                {0,0,0,0,0,0,100,100,74,100},{0,0,0,0,0,0,100,100,100,151}})
+            rejected([&]{validate_profile(p);},"Reject invalid wheel scales independently");
         for(const Profile p:std::vector<Profile>{{0,0,0,0,-151,0},{0,0,0,0,151,0},{0,0,0,0,0,-151},{0,0,0,0,0,151}})
             rejected([&]{validate_profile(p);},"Reject camber outside degree limits");
         for (const Profile p : std::vector<Profile>{{-101,0,0,0},{101,0,0,0},{0,-101,0,0},{0,101,0,0},{0,0,-101,0},{0,0,101,0},{0,0,0,-101},{0,0,0,101}}) {
@@ -99,10 +103,14 @@ int main() {
         write(store.path_for(a),schema2);
         check(store.load(a)==Profile{-25,15,40,-10,0,0},"Schema 2 must default camber to zero");
         check(read(store.path_for(a))==schema2,"Schema 2 read must not rewrite a user profile");
-        store.save(a,{-25,15,40,-10,-35,20});
-        check(store.load(a)==Profile{-25,15,40,-10,-35,20},"Six independent axle values must survive a round trip");
+        const auto schema3=std::string("schema=3\n")+schema2.substr(schema2.find('\n')+1)+"front_camber_tenths=-35\nrear_camber_tenths=20\n";
+        write(store.path_for(a),schema3);
+        check(store.load(a)==Profile{-25,15,40,-10,-35,20,100,100,100,100},"Schema 3 must default diameter/width to 100 percent");
+        check(read(store.path_for(a))==schema3,"Schema 3 load must not rewrite a personal profile");
+        store.save(a,{-25,15,40,-10,-35,20,110,95,125,90});
+        check(store.load(a)==Profile{-25,15,40,-10,-35,20,110,95,125,90},"Ten independent axle values must survive a round trip");
         const auto independent=read(store.path_for(a));
-        check(independent.starts_with("schema=3\n"),"Explicit save must upgrade schema");
+        check(independent.starts_with("schema=4\n"),"Explicit save must upgrade schema");
         check(independent.find("\nheight_mm=")==std::string::npos,"Do not retain ambiguous global keys");
         const std::vector<std::string> bad_axles={
             independent+"front_height_mm=0\n", // Duplicate.
@@ -110,6 +118,11 @@ int main() {
             schema2+"front_camber_tenths=0\n", // Camber is not optional in old schemas.
             independent.substr(0,independent.find("rear_camber_tenths=")), // Missing rear camber.
             independent+"front_camber_tenths=0\n", // Duplicate camber.
+            schema3+"front_wheel_diameter_percent=110\n", // Mixed schema.
+            independent.substr(0,independent.find("rear_wheel_width_percent=")), // Missing dimension.
+            independent+"front_wheel_width_percent=100\n", // Duplicate dimension.
+            std::string("schema=4\n")+schema3.substr(schema3.find('\n')+1)+"front_wheel_diameter_percent=74\nrear_wheel_diameter_percent=100\nfront_wheel_width_percent=100\nrear_wheel_width_percent=100\n",
+            std::string("schema=4\n")+schema3.substr(schema3.find('\n')+1)+"front_wheel_diameter_percent=100\nrear_wheel_diameter_percent=100\nfront_wheel_width_percent=100\nrear_wheel_width_percent=151\n",
             schema2.substr(schema2.find('\n')+1).insert(0,"schema=3\n")+"front_camber_tenths=-151\nrear_camber_tenths=0\n",
             schema2.substr(schema2.find('\n')+1).insert(0,"schema=3\n")+"front_camber_tenths=0\nrear_camber_tenths=151\n",
             schema2.substr(schema2.find('\n')+1).insert(0,"schema=3\n")+"front_camber_tenths=0.5\nrear_camber_tenths=0\n",

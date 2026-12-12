@@ -8,11 +8,12 @@ hex-encoded bytes of the normalized plate. For example, the **fictional** model
 0123456789abcdef__414243313233.ini
 ```
 
-Schema 3 stores six independent offsets: height/track in millimetres, camber
-in integer tenths of a degree (for example `-1` means `-0.1` degree):
+Schema 4 stores ten independent settings: height/track in millimetres, camber
+in integer tenths of a degree (for example `-1` means `-0.1` degree), and visual
+wheel dimensions in integer percentages of the original size:
 
 ```ini
-schema=3
+schema=4
 model=0123456789abcdef
 plate_hex=414243313233
 front_height_mm=-20
@@ -21,6 +22,10 @@ front_track_width_mm=40
 rear_track_width_mm=20
 front_camber_tenths=-35
 rear_camber_tenths=-10
+front_wheel_diameter_percent=110
+rear_wheel_diameter_percent=105
+front_wheel_width_percent=120
+rear_wheel_width_percent=115
 ```
 
 - Negative height lowers the chosen axle relative to the captured baseline.
@@ -30,6 +35,10 @@ rear_camber_tenths=-10
   Negative values lean the tire tops inward; positive values lean outward.
   The menu changes camber by one tenth (0.1 degree) per action.
 - The embedded model and plate must match the requested vehicle's identity.
+- Diameter/width must be integer percentages in `[75, 150]`, with **100** neutral.
+  The menu changes each by **1%**; its row RESET returns only that field to 100.
+  Diameter scales the whole rim+tire radially; width scales thickness rather
+  than track. Collision/handling dimensions are not changed.
 - Plates allow at most eight ASCII letters, digits or spaces before trimming.
   Case and outer padding are normalized; internal spaces remain significant.
 
@@ -43,14 +52,17 @@ profile if replacement fails.
 Schema 1 uses `height_mm` and `track_width_mm`. These values load symmetrically
 onto both axles. Schema 2 stores the four independent height/track fields shown
 above, with no camber fields. Both legacy formats load with zero camber offsets.
-Reading does not change the file; the next explicit Save writes schema 3.
+Schema 3 adds the two camber fields. Schemas 1/2/3 load with all four wheel
+dimension fields at 100%. Reading does not change the file; the next explicit
+Save writes schema 4. Older plugin versions cannot read schema 4 profiles.
 Keep a backup before manually editing profiles.
 
 ## Runtime lifetime
 
 Exiting or switching cars does not restore original geometry or save to disk.
 Unsaved edits remain associated with the same live vehicle instance, preserving
-its original geometry baseline on re-entry. Reset clears all six runtime offsets;
+its original geometry baseline on re-entry. Reset clears height/track/camber and
+returns all four wheel dimension fields to 100%;
 Delete also removes the saved profile. Reload explicitly replaces unsaved edits
 with the saved profile. A new/spawned instance loads its saved model + plate
 profile on first entry or when exposed by the game's last-player-vehicle native.

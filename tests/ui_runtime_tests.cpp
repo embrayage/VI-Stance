@@ -99,8 +99,8 @@ int wmain(int argc,wchar_t** argv){
             lua_tick(lua_user,0.25);check(dispatch(0)==VISE_OK,"Dispatch dedicated HUD UI");
             if(!windows)Sleep(10);
         }
-        if(windows!=1 || buttons!=23){for(const auto& message:messages)std::cerr<<message<<'\n';std::cerr<<"windows="<<windows<<" buttons="<<buttons<<" lines="<<lines<<" colors="<<color_depth<<'\n';}
-        check(windows==1 && buttons==23 && lines>=18 && color_depth==0,"UI failed to render six control rows and profile actions");
+        if(windows!=1 || buttons!=35){for(const auto& message:messages)std::cerr<<message<<'\n';std::cerr<<"windows="<<windows<<" buttons="<<buttons<<" lines="<<lines<<" colors="<<color_depth<<'\n';}
+        check(windows==1 && buttons==35 && lines>=30 && color_depth==0,"UI failed to render ten control rows and profile actions");
         on_tick(nullptr,0.05);check(g.input.active(GetTickCount64()),"Open UI did not acquire the gameplay lease");
         const auto contains=[&](const std::string& needle){for(const auto& l:labels)if(l.find(needle)!=std::string::npos)return true;return false;};
         check(contains("UI CAR A") && contains("-1.0 deg"),"UI did not read the backend snapshot");
@@ -109,6 +109,20 @@ int wmain(int argc,wchar_t** argv){
         lua_tick(lua_user,0.05);labels.clear();dispatch(0);check(contains("-0.9 deg"),"Acknowledged value did not return to the UI");
         press="RESET##rear_width";dispatch(0);lua_tick(lua_user,0.05);on_tick(nullptr,0.05);
         check(car_values[1]==Profile{-20,15,30,0,-9,5},"UI row RESET changed another setting");
+        lua_tick(lua_user,0.05);press="+##front_diameter";dispatch(0);lua_tick(lua_user,0.05);on_tick(nullptr,0.05);
+        check(car_values[1]==Profile{-20,15,30,0,-9,5,101,100,100,100},"Front diameter UI step leaked across axles/fields");
+        lua_tick(lua_user,0.05);press="-##rear_wheel_width";dispatch(0);lua_tick(lua_user,0.05);on_tick(nullptr,0.05);
+        check(car_values[1]==Profile{-20,15,30,0,-9,5,101,100,100,99},"Rear tire-width UI step changed diameter or track");
+        lua_tick(lua_user,0.05);press="RESET##front_diameter";dispatch(0);lua_tick(lua_user,0.05);on_tick(nullptr,0.05);
+        check(car_values[1]==Profile{-20,15,30,0,-9,5,100,100,100,99},"Diameter RESET did not restore 100 percent in isolation");
+        lua_tick(lua_user,0.05);labels.clear();dispatch(0);
+        check(contains("Front diameter") && contains("Front wheel width") && contains("99%"),"UI dimension labels/percent values are missing");
+        press="Save profile##action1";dispatch(0);lua_tick(lua_user,0.05);on_tick(nullptr,0.05);
+        check(g.store->load({123,"UI CAR A"})==car_values[1],"UI Save did not persist wheel dimensions");
+        lua_tick(lua_user,0.05);press="+##rear_wheel_width";dispatch(0);lua_tick(lua_user,0.05);on_tick(nullptr,0.05);
+        check(car_values[1].rear_wheel_width_percent==100,"Wheel-width edit before reload failed");
+        lua_tick(lua_user,0.05);press="Reload profile##action2";dispatch(0);lua_tick(lua_user,0.05);on_tick(nullptr,0.05);
+        check(car_values[1].rear_wheel_width_percent==99,"UI Reload lost the saved wheel width");
         lua_tick(lua_user,0.05);
         press="-##front_height";dispatch(0);lua_tick(lua_user,0.05);occupied=2;on_tick(nullptr,0.5);
         check(car_values[2]==Profile{} && g.feedback.find("ignored")!=std::string::npos,"UI command leaked across a car change");
@@ -132,6 +146,6 @@ int wmain(int argc,wchar_t** argv){
         shutdown(&host);FreeLibrary(module);g.input.uninstall();g.host=nullptr;g.store.reset();
         check(!g.input.active(GetTickCount64()),"Shutdown left gameplay input blocked");
         for(const auto& message:messages)check(message.find("Luau load failed")==std::string::npos && message.find("Luau UI failed")==std::string::npos,"Lua script/runtime reported an error");
-        std::cout<<"PASS: unmodified VISE Lua + actual VI-Stance UI/backend, six rows, 0.1-degree command, independent reset, ack, stale selection, Save, offline state; no game/GPU\n";
+        std::cout<<"PASS: unmodified VISE Lua + actual UI/backend, ten rows, 1-percent dimensions, 0.1-degree camber, per-setting reset, ack/stale selection/Save/input leases; no game/GPU\n";
     }catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<'\n';return 1;}
 }

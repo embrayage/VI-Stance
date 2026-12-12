@@ -105,7 +105,7 @@ void UiTransport::publish(const UiState& state) noexcept {
     auto* bytes=snapshot.body.data();std::memset(bytes,0,snapshot.body.size());
     const auto put=[&](std::size_t offset,auto value){std::memcpy(bytes+offset-4,&value,sizeof(value));};
     const auto str=[&](std::size_t offset,std::string_view value,std::size_t max){std::memcpy(bytes+offset-4,value.data(),(std::min)(max,value.size()));};
-    put(4,std::uint32_t{0x56535436});put(8,std::uint32_t{1});
+    put(4,std::uint32_t{0x56535436});put(8,std::uint32_t{2});
     put(12,std::uint32_t{(state.online?1u:0u)|(state.selected?2u:0u)|(state.loaded?4u:0u)|(state.applied?8u:0u)|(state.input_locked?16u:0u)});
     put(16,acknowledged_);
     const std::array<int,6> values={state.values.front_height_mm,state.values.front_camber_tenths,state.values.front_track_width_mm,
@@ -117,6 +117,10 @@ void UiTransport::publish(const UiState& state) noexcept {
     constexpr char digits[]="0123456789abcdef";
     for(unsigned i=0;i<16;++i)bytes[80-4+i]=static_cast<std::byte>(digits[(state.model>>(60-i*4))&15]);
     str(96,state.feedback,127);
+    put(224,static_cast<std::int32_t>(state.values.front_wheel_diameter_percent));
+    put(228,static_cast<std::int32_t>(state.values.front_wheel_width_percent));
+    put(232,static_cast<std::int32_t>(state.values.rear_wheel_diameter_percent));
+    put(236,static_cast<std::int32_t>(state.values.rear_wheel_width_percent));
     snapshot.revision.fetch_add(1,std::memory_order_release);
 }
 std::vector<UiRequest> UiTransport::poll(){

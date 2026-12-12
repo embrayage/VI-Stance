@@ -77,14 +77,18 @@ bool ordinary_file_if_present(const std::filesystem::path& path) {
 }
 
 std::string serialize(const VehicleIdentity& identity, const Profile& profile) {
-    return "schema=3\nmodel=" + model_hex(identity.model) +
+    return "schema=4\nmodel=" + model_hex(identity.model) +
         "\nplate_hex=" + plate_hex(identity.plate) +
         "\nfront_height_mm=" + std::to_string(profile.front_height_mm) +
         "\nrear_height_mm=" + std::to_string(profile.rear_height_mm) +
         "\nfront_track_width_mm=" + std::to_string(profile.front_track_width_mm) +
         "\nrear_track_width_mm=" + std::to_string(profile.rear_track_width_mm) +
         "\nfront_camber_tenths=" + std::to_string(profile.front_camber_tenths) +
-        "\nrear_camber_tenths=" + std::to_string(profile.rear_camber_tenths) + "\n";
+        "\nrear_camber_tenths=" + std::to_string(profile.rear_camber_tenths) +
+        "\nfront_wheel_diameter_percent=" + std::to_string(profile.front_wheel_diameter_percent) +
+        "\nrear_wheel_diameter_percent=" + std::to_string(profile.rear_wheel_diameter_percent) +
+        "\nfront_wheel_width_percent=" + std::to_string(profile.front_wheel_width_percent) +
+        "\nrear_wheel_width_percent=" + std::to_string(profile.rear_wheel_width_percent) + "\n";
 }
 
 Profile parse(std::string_view text, const VehicleIdentity& identity) {
@@ -105,7 +109,9 @@ Profile parse(std::string_view text, const VehicleIdentity& identity) {
             key != "height_mm" && key != "track_width_mm" &&
             key != "front_height_mm" && key != "rear_height_mm" &&
             key != "front_track_width_mm" && key != "rear_track_width_mm" &&
-            key != "front_camber_tenths" && key != "rear_camber_tenths") {
+            key != "front_camber_tenths" && key != "rear_camber_tenths" &&
+            key != "front_wheel_diameter_percent" && key != "rear_wheel_diameter_percent" &&
+            key != "front_wheel_width_percent" && key != "rear_wheel_width_percent") {
             throw std::runtime_error("Unknown profile field: " + key);
         }
         if (!fields.emplace(key, value).second) throw std::runtime_error("Duplicate profile field: " + key);
@@ -116,12 +122,13 @@ Profile parse(std::string_view text, const VehicleIdentity& identity) {
     if (fields.at("schema")=="1") {
         if (fields.size()!=5 || !fields.contains("height_mm") || !fields.contains("track_width_mm"))
             throw std::runtime_error("Incomplete or mixed legacy profile");
-        // Reading never rewrites the old file; explicit Save upgrades it to v3.
+        // Reading never rewrites old files; explicit Save upgrades to schema 4.
         profile=Profile::symmetric(integer(fields.at("height_mm"),"height_mm"),
                                    integer(fields.at("track_width_mm"),"track_width_mm"));
-    } else if (fields.at("schema")=="2" || fields.at("schema")=="3") {
-        const bool camber=fields.at("schema")=="3";
-        if (fields.size()!=(camber?9u:7u) || !fields.contains("front_height_mm") || !fields.contains("rear_height_mm") ||
+    } else if (fields.at("schema")=="2" || fields.at("schema")=="3" || fields.at("schema")=="4") {
+        const bool dimensions=fields.at("schema")=="4";
+        const bool camber=fields.at("schema")!="2";
+        if (fields.size()!=(dimensions?13u:camber?9u:7u) || !fields.contains("front_height_mm") || !fields.contains("rear_height_mm") ||
             !fields.contains("front_track_width_mm") || !fields.contains("rear_track_width_mm"))
             throw std::runtime_error("Incomplete or mixed independent-axle profile");
         if (camber && (!fields.contains("front_camber_tenths") || !fields.contains("rear_camber_tenths")))
@@ -133,6 +140,14 @@ Profile parse(std::string_view text, const VehicleIdentity& identity) {
         if (camber) {
             profile.front_camber_tenths=integer(fields.at("front_camber_tenths"),"front_camber_tenths");
             profile.rear_camber_tenths=integer(fields.at("rear_camber_tenths"),"rear_camber_tenths");
+        }
+        if(dimensions) {
+            for(const auto* key:{"front_wheel_diameter_percent","rear_wheel_diameter_percent","front_wheel_width_percent","rear_wheel_width_percent"})
+                if(!fields.contains(key))throw std::runtime_error("Incomplete wheel dimensions profile");
+            profile.front_wheel_diameter_percent=integer(fields.at("front_wheel_diameter_percent"),"front_wheel_diameter_percent");
+            profile.rear_wheel_diameter_percent=integer(fields.at("rear_wheel_diameter_percent"),"rear_wheel_diameter_percent");
+            profile.front_wheel_width_percent=integer(fields.at("front_wheel_width_percent"),"front_wheel_width_percent");
+            profile.rear_wheel_width_percent=integer(fields.at("rear_wheel_width_percent"),"rear_wheel_width_percent");
         }
     } else throw std::runtime_error("Unsupported profile schema");
     if (fields.at("model") != model_hex(identity.model) ||
@@ -220,6 +235,10 @@ void validate_profile(const Profile& profile) {
     for (const int value : {profile.front_camber_tenths,profile.rear_camber_tenths})
         if (value<kMinCamberTenths || value>kMaxCamberTenths)
             throw std::invalid_argument("Profile camber outside -15..15 degrees");
+    for(const int value:{profile.front_wheel_diameter_percent,profile.rear_wheel_diameter_percent,
+                         profile.front_wheel_width_percent,profile.rear_wheel_width_percent})
+        if(value<kMinWheelScalePercent || value>kMaxWheelScalePercent)
+            throw std::invalid_argument("Profile wheel diameter/width outside 75..150 percent");
 }
 
 ProfileStore::ProfileStore(std::filesystem::path directory) {

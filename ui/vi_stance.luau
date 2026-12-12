@@ -16,16 +16,20 @@ local reportedVisible = nil
 local lastHeartbeat = -1
 local lastRenderAt = -10
 local state = { online = false, selected = false, loaded = false, applied = false,
-    values = {0, 0, 0, 0, 0, 0}, generation = "0000000000000000", ack = 0,
+    values = {0, 0, 0, 100, 100, 0, 0, 0, 100, 100}, generation = "0000000000000000", ack = 0,
     plate = "", model = "", feedback = "Waiting for VI-Stance" }
 
 local rows = {
     {label = "Front ride height", key = "front_height", camber = false},
     {label = "Front camber", key = "front_camber", camber = true},
-    {label = "Front width", key = "front_width", camber = false},
+    {label = "Front track", key = "front_width", camber = false},
+    {label = "Front diameter", key = "front_diameter", percent = true},
+    {label = "Front wheel width", key = "front_wheel_width", percent = true},
     {label = "Rear ride height", key = "rear_height", camber = false},
     {label = "Rear camber", key = "rear_camber", camber = true},
-    {label = "Rear width", key = "rear_width", camber = false},
+    {label = "Rear track", key = "rear_width", camber = false},
+    {label = "Rear diameter", key = "rear_diameter", percent = true},
+    {label = "Rear wheel width", key = "rear_wheel_width", percent = true},
 }
 local actions = {
     {label = "Save profile", command = "save"},
@@ -33,6 +37,7 @@ local actions = {
     {label = "Reset all", command = "reset"},
     {label = "Delete profile", command = "erase"},
 }
+local selectable = #rows + #actions
 
 local function textAt(bytes, offset, length)
     return (string.gsub(buffer.readstring(bytes, offset, length), "%z.*", ""))
@@ -43,14 +48,16 @@ local function snapshot()
     if not bytes then return nil end
     local revision = buffer.readu32(bytes, 0)
     if revision % 2 ~= 0 or buffer.readu32(bytes, 4) ~= 0x56535436
-        or buffer.readu32(bytes, 8) ~= 1 or textAt(bytes, 52, 16) ~= SESSION then
+        or buffer.readu32(bytes, 8) ~= 2 or textAt(bytes, 52, 16) ~= SESSION then
         return nil
     end
     local after = vise.memory.read(ADDRESS, 4)
     if not after or buffer.readu32(after, 0) ~= revision then return nil end
     local flags = buffer.readu32(bytes, 12)
-    local values = {}
-    for i = 1, 6 do values[i] = buffer.readi32(bytes, 20 + (i - 1) * 4) end
+    local old = {}
+    for i = 1, 6 do old[i] = buffer.readi32(bytes, 20 + (i - 1) * 4) end
+    local values = {old[1], old[2], old[3], buffer.readi32(bytes, 224), buffer.readi32(bytes, 228),
+        old[4], old[5], old[6], buffer.readi32(bytes, 232), buffer.readi32(bytes, 236)}
     return {
         online = bit32.band(flags, 1) ~= 0,
         selected = bit32.band(flags, 2) ~= 0,
@@ -157,14 +164,14 @@ vise.on_tick(function(dt)
             visible = false
             confirmDelete = false
         else
-            if repeatInput("UP", "DPAD_UP") then selected = (selected + 8) % 10 + 1 confirmDelete = false end
-            if repeatInput("DOWN", "DPAD_DOWN") then selected = selected % 10 + 1 confirmDelete = false end
-            if selected <= 6 then
+            if repeatInput("UP", "DPAD_UP") then selected = (selected + selectable - 2) % selectable + 1 confirmDelete = false end
+            if repeatInput("DOWN", "DPAD_DOWN") then selected = selected % selectable + 1 confirmDelete = false end
+            if selected <= #rows then
                 if repeatInput("LEFT", "DPAD_LEFT") then enqueue(rows[selected].key .. "_down") end
                 if repeatInput("RIGHT", "DPAD_RIGHT") then enqueue(rows[selected].key .. "_up") end
             end
             if vise.input.just_pressed("ENTER") or vise.input.pad_just_pressed("A") then
-                if selected <= 6 then enqueue(rows[selected].key .. "_reset") else action(selected - 6) end
+                if selected <= #rows then enqueue(rows[selected].key .. "_reset") else action(selected - #rows) end
             end
             if vise.input.is_down("CTRL") and vise.input.just_pressed("S") then enqueue("save") end
         end
@@ -210,10 +217,11 @@ vise.ui.on_hud(function()
         if state.online then vise.ui.text(state.input_locked and "Game input locked" or "Acquiring game input...") end
         vise.ui.separator()
         for i, row in ipairs(rows) do
-            if i == 1 then vise.ui.text("FRONT") elseif i == 4 then vise.ui.separator() vise.ui.text("REAR") end
+            if i == 1 then vise.ui.text("FRONT") elseif i == 6 then vise.ui.separator() vise.ui.text("REAR") end
             local value = "--"
             if state.selected then
-                value = row.camber and string.format("%.1f deg", state.values[i] / 10) or string.format("%d mm", state.values[i])
+                value = row.percent and string.format("%d%%", state.values[i]) or
+                    row.camber and string.format("%.1f deg", state.values[i] / 10) or string.format("%d mm", state.values[i])
             end
             vise.ui.push_color("text", selected == i and 0.35 or 0.90, selected == i and 0.87 or 0.93, 1, 1)
             vise.ui.text(rowText(i, row, value))
@@ -229,7 +237,7 @@ vise.ui.on_hud(function()
         for i, item in ipairs(actions) do
             local label = item.label
             if i == 4 and confirmDelete then label = "Confirm deletion" end
-            if selected == i + 6 then label = "> " .. label end
+            if selected == i + #rows then label = "> " .. label end
             if vise.ui.button(label .. "##action" .. tostring(i)) then action(i) end
             if i < #actions then vise.ui.same_line() end
         end
@@ -239,7 +247,9 @@ vise.ui.on_hud(function()
         vise.ui.separator()
         vise.ui.text("F6: close  |  Up/Down: select  |  Left/Right: adjust")
         vise.ui.text("Enter/A: RESET or selected action  |  Ctrl+S: save")
-        vise.ui.text("Height/width: 5 mm  |  Camber: 0.1 deg")
+        vise.ui.text("Height/track: 5 mm  |  Camber: 0.1 deg")
+        vise.ui.text("Track: axle spacing. Wheel diameter/width: 1%, RESET = 100%")
+        vise.ui.text("Wheel dimensions are visual; collision/handling remain stock.")
         if vise.ui.button("Close##stance") then visible = false confirmDelete = false end
     end, {x = 40, y = 110, w = 640, h = 0, auto_resize = true, no_resize = true})
     vise.ui.pop_color(5)

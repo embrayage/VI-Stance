@@ -36,9 +36,10 @@ int main(){
         UiTransport wire;wire.start(home);
         check(wire.session().size()==16 && std::filesystem::exists(fixture.path/"bin/scripts/vi_stance.luau"),"Script/session initialization");
         UiState state;state.selected=true;state.loaded=true;state.applied=true;state.generation=0x0123456789abcdefULL;
-        state.values={-50,10,20,40,-1,15};state.plate="WIRE 123";state.feedback="Saved";wire.publish(state);
+        state.values={-50,10,20,40,-1,15,112,95,123,88};state.plate="WIRE 123";state.feedback="Saved";wire.publish(state);
         const auto read=[&](unsigned offset){std::uint32_t value{};std::memcpy(&value,wire.snapshot.body.data()+offset-4,4);return value;};
-        check(!(wire.snapshot.revision.load()&1) && read(4)==0x56535436 && read(8)==1 && read(12)==15,"Snapshot framing/flags");
+        check(!(wire.snapshot.revision.load()&1) && read(4)==0x56535436 && read(8)==2 && read(12)==15,"Snapshot framing/flags");
+        check(read(224)==112 && read(228)==123 && read(232)==95 && read(236)==88,"Independent wheel dimensions wire fields/order");
         check(read(44)==0x89abcdef && read(48)==0x01234567,"Exact 64-bit generation halves");
         check(static_cast<std::int32_t>(read(24))==-1,"Camber tenths wire units");
         const auto data=fixture.path/"bin/scripts/.data";std::filesystem::create_directories(data);

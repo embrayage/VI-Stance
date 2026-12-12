@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.7.0-alpha.1 — independent visual wheel dimensions
+
+- Add front/rear diameter for the complete rim+tire assembly and front/rear wheel
+  width (thickness), separately from axle track. 1% steps, 75–150%, RESET to 100%.
+- Expand the dedicated UI to ten RESET/minus/plus rows; rename the old width rows
+  to track so wheel thickness and axle spacing are clearly distinguished.
+- Compose per-instance dimension scaling with camber from the original baseline,
+  retaining exit/re-entry and recognized rebuild/reset recovery without stacking.
+- Save all ten settings in schema 4; read schemas 1/2/3 with neutral 100% wheel
+  dimensions without rewriting personal profiles. Only explicit Save upgrades them.
+- Eight CPU suites and actual UI/backend integration pass with unmodified official
+  VISE Lua 0.3.2 and 0.4.0. No modified VISE components are distributed.
+- Dimensions affect rendering only; stock collision/handling dimensions remain
+  unchanged. Live wheel rendering and driving validation remain pending.
+
 ## v0.6.1-alpha.1 — lock gameplay input while tuning
 
 - Filter only the runner's in-memory keyboard, raw mouse and XInput import paths

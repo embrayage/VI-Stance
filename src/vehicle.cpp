@@ -180,7 +180,8 @@ bool valid_basis(const WheelBasis& basis) noexcept {
     for (unsigned row=0;row<3;++row) {
         float length{};
         for(unsigned j=0;j<3;++j) length+=basis[row*4+j]*basis[row*4+j];
-        if(length<0.25f || length>4.0f) return false;
+        // Include guarded per-instance dimension scales, not only unit binds.
+        if(length<0.0625f || length>16.0f) return false;
     }
     return true;
 }
@@ -272,15 +273,17 @@ bool apply_geometry(GeometryBinding& binding,Profile adjustment,std::string& err
             target_shift[i]=track_shift(w.left,adjustment.track_for_wheel(i));
             target_x[i]=persistent_track_target(current,w.original_x,w.applied_width_shift,target_shift[i]);
             target_height[i]=height_target(w.original_height,adjustment.height_for_wheel(i));
-            target_basis[i]=camber_target(w.original_basis,w.left,adjustment.camber_for_wheel(i));
+            target_basis[i]=wheel_basis_target(w.original_basis,w.left,adjustment.camber_for_wheel(i),
+                                               adjustment.diameter_for_wheel(i),adjustment.width_for_wheel(i));
+            if(!valid_basis(target_basis[i])) {error="Wheel dimension target exceeds guarded rig bounds";return false;}
             if(!read(w.root_x-0x30,current_basis[i]) || !valid_basis(current_basis[i]) ||
                !read(w.runtime+0x48,current_height[i])) {error="Invalid wheel basis/height";return false;}
             // Cached bind bases are static; accept only our last basis or a
-            // native reset. Do not overwrite another mod's rotation.
+            // native reset. Do not overwrite another mod's rotation/scale.
             for(unsigned j=0;j<12;++j) {
                 if(std::abs(current_basis[i][j]-w.applied_basis[j])>0.00001f &&
                    std::abs(current_basis[i][j]-w.original_basis[j])>0.00001f) {
-                    error="Wheel bind orientation changed; camber write refused";return false;
+                    error="Wheel bind basis changed; geometry write refused";return false;
                 }
             }
             if(!std::isfinite(target_x[i]) || std::abs(target_x[i])>5 || std::abs(target_height[i])>1) {
@@ -299,7 +302,7 @@ bool apply_geometry(GeometryBinding& binding,Profile adjustment,std::string& err
             }
             w.applied_x=target_x[i];
             if(current_basis[i]!=target_basis[i]) {
-                if(!set_basis(w.root_x-0x30,target_basis[i])) {error="Wheel camber write failed";return false;}
+                if(!set_basis(w.root_x-0x30,target_basis[i])) {error="Wheel basis write failed";return false;}
                 w.applied_basis=target_basis[i];
                 rig_changed=true;
             }

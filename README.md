@@ -1,14 +1,14 @@
 # VI-Stance
 
-**Independent front/rear ride height, track width and camber, with a dedicated UI.**
+**Independent front/rear ride height, track, camber and visual wheel dimensions, with a dedicated UI.**
 
 VI-Stance is a Windows x64 C++ plugin for [VISE](https://github.com/letilav0/VISE).
 Profiles are keyed by **model + license plate**. Tuned live cars retain their
 settings after exit, with guarded recovery across internal suspension rebuilds.
 
-## v0.6.1-alpha.1: dedicated UI with gameplay input lock
+## v0.7.0-alpha.1: independent wheel diameter and width
 
-The plugin reports `0.6.1-alpha.1`. The old modified VISE Menu companion has been
+The plugin reports `0.7.0-alpha.1`. The old modified VISE Menu companion has been
 removed. This release contains **only our plugin, our UI template and docs**.
 It does not include or patch VISE core, VISE Menu, the Luau runtime, a runner,
 game assets, input bindings or personal profiles.
@@ -19,20 +19,26 @@ can stay installed unchanged; VI-Stance no longer registers controls in it.
 
 ## Features
 
-- Six compact rows, each with **RESET | - | +** and its current value:
-  front height, front camber, front width, rear height, rear camber, rear width.
+- Ten compact rows, each with **RESET | - | +** and its current value:
+  height, camber, track, wheel diameter and wheel width, independently for each axle.
 - Height and total track width: **5 mm steps**, -100 to +100 mm.
 - Camber: **0.1-degree steps**, -15.0 to +15.0 degrees.
+- Wheel diameter (entire rim + tire) and wheel width (thickness): **1% steps**,
+  **75–150%** of the original dimensions. RESET returns that value to **100%**.
 - Per-setting RESET affects only that value. Save/reload/reset-all/delete actions.
 - While the panel is open, runner gameplay keyboard, relative raw mouse and
   XInput inputs are neutralized; UI navigation still reads unfiltered input.
 - Live vehicle tracking after exit, guarded reference recovery, active-protagonist
   handling, retry of initial profile/binding failures and last-player-car discovery.
-- Existing schema 1/2/3 profiles remain compatible; reads never rewrite files.
+- Schema 4 saves all ten settings. Existing schema 1/2/3 profiles remain compatible,
+  with wheel diameter/width at 100%; reads never rewrite files.
 
 Track width is the **total axle change**: +20 mm moves each wheel outward by
 10 mm. Negative camber leans tire tops inward; positive leans them outward.
-All adjustments are relative offsets, not absolute alignment measurements.
+Wheel width changes thickness, not axle spacing. Wheel dimensions are **visual**:
+collision radius, grip and handling dimensions remain stock. Increasing diameter
+does not automatically raise the car; ride height remains a separate setting.
+All adjustments are relative to the captured baseline, not absolute measurements.
 
 ## Requirements
 
@@ -56,7 +62,7 @@ The current bootstrap uses the standard `plugins/` and `scripts/` runner layout.
 2. If you installed v0.5's modified menu, **restore the official VISE Menu**
    from VISE's own release or your original backup. Keep its personal settings.
 3. Install VISE's official Luau plugin and enable the settings above.
-4. Extract `VI-Stance-v0.6.1-alpha.1-windows-x64.zip` into the runner executable
+4. Extract `VI-Stance-v0.7.0-alpha.1-windows-x64.zip` into the runner executable
    directory, normally `Larp/bin/`.
 5. Launch normally and press **F6** to open VI-Stance.
 
@@ -99,10 +105,10 @@ panel releases the lock, with Enter/Escape and A/B held through close drained
 until released. A short lease fails open if the UI stops sending heartbeats;
 missing render callbacks also close the panel and release gameplay.
 
-Select **Save profile** to keep all six values across sessions. A row RESET or
+Select **Save profile** to keep all ten values across sessions. A row RESET or
 **Reset all** changes runtime offsets only; the saved file remains unchanged.
 **Reload profile** discards prepared changes for the saved version. **Delete profile**
-removes that car's saved settings and zeroes all six offsets.
+removes that car's saved settings, zeroes height/track/camber and restores dimensions to 100%.
 
 ## Persistence and limits
 
@@ -134,8 +140,9 @@ and baseline math, plugin ABI without VISE Menu, the UI wire protocol and real
 import-slot input filtering/restoration/coexistence on a synthetic PE fixture.
 The actual shipped UI also passes a headless integration check against the
 **unmodified official Luau binary** and real backend command/tick logic with
-simulated cars: row rendering, 0.1-degree changes, independent RESET, acknowledgements,
-stale-car rejection, Save, open/close input leases, render-loss recovery and offline state. A standalone rendered preview has
+simulated cars: ten-row rendering, 0.1-degree/1% changes, independent RESET, acknowledgements,
+stale-car rejection, Save/Reload, open/close input leases, render-loss recovery and offline state.
+The new UI also passes against the official v0.4.0 Luau binary. A standalone rendered preview has
 been inspected. Exact in-game mission transitions, input capture, display scaling
 and driving stability still need live confirmation.
 

@@ -18,6 +18,10 @@ currently inferred from VISE configuration.
 Status is a fixed 256-byte backend-owned snapshot read with the official checked
 `vise.memory.read` API. A revision counter surrounds writes. The UI accepts only
 matching even revisions, magic/version and session, avoiding mixed-frame values.
+Snapshot protocol **2** retains the original six i32 values at offsets 20–40 and
+adds front diameter, front wheel width, rear diameter and rear wheel width at
+224, 228, 232 and 236 respectively. Feedback ends at byte 223; total size remains
+256 bytes. The plugin and UI template must be updated together.
 Vehicle state is copied to the UI on script ticks; render callbacks use cached
 values and enqueue named actions only. No raw vehicle pointers are exposed to UI.
 
@@ -32,7 +36,7 @@ replay. A car change invalidates previously rendered actions rather than applyin
 them to the new car. These transient requests are not vehicle-profile saves.
 
 The UI handles 32 pending requests; files are capped at 16 KiB. Vehicle profiles
-retain their separate strict/atomic schema 1/2/3 storage. Backend shutdown marks
+retain their separate strict/atomic schema 1/2/3/4 storage. Backend shutdown marks
 the snapshot offline; unreadable/stale snapshot memory disables UI actions.
 
 ## Input and verification
@@ -78,7 +82,9 @@ required imports have also been checked offline, without starting the game.
 The integration fixture loads the **official unmodified v0.3.2 Luau binary**,
 binds a headless implementation of its public UI ABI, watches the real generated
 script and runs the actual backend tick/command logic with simulated vehicles.
-It covers six rows, a 0.1-degree command, independent RESET, feedback/acknowledgement,
-cross-car rejection, Save and offline state. It does not start the game or hook
+It covers ten rows, 0.1-degree/1% commands, independent RESET (100% for dimensions),
+feedback/acknowledgement, cross-car rejection, Save/Reload and offline state.
+The same integration check also passes with the official v0.4.0 Luau binary.
+It does not start the game or hook
 graphics. A separate developer preview rendered the actual script through ImGui;
 real in-game scaling, input and mission sequences still need confirmation.
