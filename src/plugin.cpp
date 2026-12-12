@@ -3,6 +3,7 @@
 #include "vi_stance/ui_transport.hpp"
 #include "vi_stance/selection.hpp"
 #include "vi_stance/input_guard.hpp"
+#include "vi_stance/visual_scale.hpp"
 #include <vise_game.hpp>
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -125,6 +126,7 @@ void publish_ui(bool online=true) noexcept {
         state.input_locked=g.input.installed() && g.input.active(GetTickCount64());
         state.generation=g.selection.stamp(Command::Status).generation;
         state.values=g.pending;state.feedback=g.feedback;
+        const auto visual=wheel_visual_stats();state.visual_stats={visual.calls,visual.commands,visual.scaled,visual.invalid};
         if(g.identity){state.plate=g.identity->plate;state.model=g.identity->model;}
         g.ui.publish(state);
     }catch(...) {} // Never unwind from invalidation/shutdown through the host.
@@ -164,6 +166,13 @@ void status() {
      <<" front_diameter_percent="<<g.pending.front_wheel_diameter_percent<<" rear_diameter_percent="<<g.pending.rear_wheel_diameter_percent
      <<" front_wheel_width_percent="<<g.pending.front_wheel_width_percent<<" rear_wheel_width_percent="<<g.pending.rear_wheel_width_percent
      <<" geometry_applied="<<g.geometry_applied;
+    const auto visual=wheel_visual_stats();
+    s<<" dimension_checks="<<visual.calls<<" mesh_controllers="<<visual.matched
+     <<" dimension_writes="<<visual.commands<<" native_mesh_refreshes="<<visual.scaled<<" dimension_invalid="<<visual.invalid
+     <<" contact_refreshes="<<visual.contact_refreshes
+     <<" collision_updates="<<visual.collision_updates
+     <<" wheel_hierarchies=";
+    for(const auto& wheel:g.geometry.vehicle.wheels)s<<wheel.hierarchy<<',';
     log(VISE_LOG_INFO,s.str());
     publish_ui();
 }
@@ -322,16 +331,16 @@ void discover_last_vehicle() {
 void execute(Command cmd) {
     if (!g.identity) return;
     switch(cmd) {
-    case Command::FrontDiameterUp:g.pending.front_wheel_diameter_percent=std::min(kMaxWheelScalePercent,g.pending.front_wheel_diameter_percent+1);break;
+    case Command::FrontDiameterUp:g.pending.front_wheel_diameter_percent=std::min(kMaxWheelDiameterPercent,g.pending.front_wheel_diameter_percent+1);break;
     case Command::FrontDiameterDown:g.pending.front_wheel_diameter_percent=std::max(kMinWheelScalePercent,g.pending.front_wheel_diameter_percent-1);break;
     case Command::FrontDiameterReset:g.pending.front_wheel_diameter_percent=100;break;
-    case Command::RearDiameterUp:g.pending.rear_wheel_diameter_percent=std::min(kMaxWheelScalePercent,g.pending.rear_wheel_diameter_percent+1);break;
+    case Command::RearDiameterUp:g.pending.rear_wheel_diameter_percent=std::min(kMaxWheelDiameterPercent,g.pending.rear_wheel_diameter_percent+1);break;
     case Command::RearDiameterDown:g.pending.rear_wheel_diameter_percent=std::max(kMinWheelScalePercent,g.pending.rear_wheel_diameter_percent-1);break;
     case Command::RearDiameterReset:g.pending.rear_wheel_diameter_percent=100;break;
-    case Command::FrontWheelWidthUp:g.pending.front_wheel_width_percent=std::min(kMaxWheelScalePercent,g.pending.front_wheel_width_percent+1);break;
+    case Command::FrontWheelWidthUp:g.pending.front_wheel_width_percent=std::min(kMaxWheelWidthPercent,g.pending.front_wheel_width_percent+1);break;
     case Command::FrontWheelWidthDown:g.pending.front_wheel_width_percent=std::max(kMinWheelScalePercent,g.pending.front_wheel_width_percent-1);break;
     case Command::FrontWheelWidthReset:g.pending.front_wheel_width_percent=100;break;
-    case Command::RearWheelWidthUp:g.pending.rear_wheel_width_percent=std::min(kMaxWheelScalePercent,g.pending.rear_wheel_width_percent+1);break;
+    case Command::RearWheelWidthUp:g.pending.rear_wheel_width_percent=std::min(kMaxWheelWidthPercent,g.pending.rear_wheel_width_percent+1);break;
     case Command::RearWheelWidthDown:g.pending.rear_wheel_width_percent=std::max(kMinWheelScalePercent,g.pending.rear_wheel_width_percent-1);break;
     case Command::RearWheelWidthReset:g.pending.rear_wheel_width_percent=100;break;
     case Command::FrontHeightReset: g.pending.front_height_mm=0; break;
@@ -340,14 +349,14 @@ void execute(Command cmd) {
     case Command::RearHeightReset: g.pending.rear_height_mm=0; break;
     case Command::RearCamberReset: g.pending.rear_camber_tenths=0; break;
     case Command::RearWidthReset: g.pending.rear_track_width_mm=0; break;
-    case Command::FrontHeightUp: g.pending.front_height_mm=std::min(100,g.pending.front_height_mm+5); break;
-    case Command::FrontHeightDown: g.pending.front_height_mm=std::max(-100,g.pending.front_height_mm-5); break;
-    case Command::RearHeightUp: g.pending.rear_height_mm=std::min(100,g.pending.rear_height_mm+5); break;
-    case Command::RearHeightDown: g.pending.rear_height_mm=std::max(-100,g.pending.rear_height_mm-5); break;
-    case Command::FrontWidthUp: g.pending.front_track_width_mm=std::min(100,g.pending.front_track_width_mm+5); break;
-    case Command::FrontWidthDown: g.pending.front_track_width_mm=std::max(-100,g.pending.front_track_width_mm-5); break;
-    case Command::RearWidthUp: g.pending.rear_track_width_mm=std::min(100,g.pending.rear_track_width_mm+5); break;
-    case Command::RearWidthDown: g.pending.rear_track_width_mm=std::max(-100,g.pending.rear_track_width_mm-5); break;
+    case Command::FrontHeightUp: g.pending.front_height_mm=std::min(kMaxAdjustmentMm,g.pending.front_height_mm+5); break;
+    case Command::FrontHeightDown: g.pending.front_height_mm=std::max(kMinAdjustmentMm,g.pending.front_height_mm-5); break;
+    case Command::RearHeightUp: g.pending.rear_height_mm=std::min(kMaxAdjustmentMm,g.pending.rear_height_mm+5); break;
+    case Command::RearHeightDown: g.pending.rear_height_mm=std::max(kMinAdjustmentMm,g.pending.rear_height_mm-5); break;
+    case Command::FrontWidthUp: g.pending.front_track_width_mm=std::min(kMaxAdjustmentMm,g.pending.front_track_width_mm+5); break;
+    case Command::FrontWidthDown: g.pending.front_track_width_mm=std::max(kMinAdjustmentMm,g.pending.front_track_width_mm-5); break;
+    case Command::RearWidthUp: g.pending.rear_track_width_mm=std::min(kMaxAdjustmentMm,g.pending.rear_track_width_mm+5); break;
+    case Command::RearWidthDown: g.pending.rear_track_width_mm=std::max(kMinAdjustmentMm,g.pending.rear_track_width_mm-5); break;
     case Command::FrontCamberUp: g.pending.front_camber_tenths=std::min(kMaxCamberTenths,g.pending.front_camber_tenths+1); break;
     case Command::FrontCamberDown: g.pending.front_camber_tenths=std::max(kMinCamberTenths,g.pending.front_camber_tenths-1); break;
     case Command::RearCamberUp: g.pending.rear_camber_tenths=std::min(kMaxCamberTenths,g.pending.rear_camber_tenths+1); break;
@@ -434,9 +443,13 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
         if (const auto rc=api.check();rc!=VISE_OK) return rc;
         if (!api.has_capability("script_tick")) return VISE_ERR_NOT_SUPPORTED;
         if (g.host) return VISE_ERR_ALREADY_REGISTERED;
-        if (const auto rc=vise::fill_info(info,"vi-stance","0.7.0-alpha.1","TeamX");rc!=VISE_OK) return rc;
+        if (const auto rc=vise::fill_info(info,"vi-stance","0.7.1-alpha.1","TeamX");rc!=VISE_OK) return rc;
         g.home=module_home(); g.store=std::make_unique<ProfileStore>(g.home/"profiles");
         g.host=host;
+        std::string geometry_error;
+        const bool geometry_ready=initialize_geometry_backend(geometry_error);
+        log(geometry_ready?VISE_LOG_INFO:VISE_LOG_WARN,
+            "VI-Stance native Mod Shop dimension backend: "+(geometry_error.empty()?std::string("verified; no animation hook"):geometry_error));
         const auto input_coverage=g.input.install();
         log(g.input.installed()?VISE_LOG_INFO:VISE_LOG_WARN,"VI-Stance host input guard import coverage="+std::to_string(input_coverage));
         try {g.ui.start(g.home);}catch(const std::exception& e){log(VISE_LOG_WARN,std::string("VI-Stance UI startup: ")+e.what());}
@@ -448,8 +461,10 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
 }
 VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
     if (g.host!=host) return;
+    status(); // Keep render diagnostics in vise.log after a user-run test.
     vise::Host(host).unregister_tick(g.tick);
     g.input.uninstall();
+    clear_wheel_visual_scales();
     // Never call game thunks from a non-script shutdown thread. During normal
     // gameplay only explicit Reset/Delete restore a car to its baseline.
     g.geometry={};g.retained.clear();g.identity.reset();g.observation={};

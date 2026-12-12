@@ -154,6 +154,11 @@ Profile parse(std::string_view text, const VehicleIdentity& identity) {
         fields.at("plate_hex") != plate_hex(identity.plate)) {
         throw std::runtime_error("Profile identity does not match model and plate");
     }
+    // Earlier schema-4 development builds accepted diameter up to 150%.
+    // Cap those formerly valid values in memory without rewriting user files;
+    // malformed/out-of-range values are still rejected by strict validation.
+    for(int* diameter:{&profile.front_wheel_diameter_percent,&profile.rear_wheel_diameter_percent})
+        if(*diameter>kMaxWheelDiameterPercent && *diameter<=150)*diameter=kMaxWheelDiameterPercent;
     validate_profile(profile);
     return profile;
 }
@@ -231,14 +236,16 @@ void validate_profile(const Profile& profile) {
     for (const int value : {profile.front_height_mm,profile.rear_height_mm,
                             profile.front_track_width_mm,profile.rear_track_width_mm})
         if (value<kMinAdjustmentMm || value>kMaxAdjustmentMm)
-            throw std::invalid_argument("Profile axle adjustment outside -100..100 mm");
+            throw std::invalid_argument("Profile axle adjustment outside -200..200 mm");
     for (const int value : {profile.front_camber_tenths,profile.rear_camber_tenths})
         if (value<kMinCamberTenths || value>kMaxCamberTenths)
             throw std::invalid_argument("Profile camber outside -15..15 degrees");
-    for(const int value:{profile.front_wheel_diameter_percent,profile.rear_wheel_diameter_percent,
-                         profile.front_wheel_width_percent,profile.rear_wheel_width_percent})
-        if(value<kMinWheelScalePercent || value>kMaxWheelScalePercent)
-            throw std::invalid_argument("Profile wheel diameter/width outside 75..150 percent");
+    for(const int value:{profile.front_wheel_diameter_percent,profile.rear_wheel_diameter_percent})
+        if(value<kMinWheelScalePercent || value>kMaxWheelDiameterPercent)
+            throw std::invalid_argument("Profile wheel diameter outside 75..120 percent");
+    for(const int value:{profile.front_wheel_width_percent,profile.rear_wheel_width_percent})
+        if(value<kMinWheelScalePercent || value>kMaxWheelWidthPercent)
+            throw std::invalid_argument("Profile wheel width outside 75..150 percent");
 }
 
 ProfileStore::ProfileStore(std::filesystem::path directory) {

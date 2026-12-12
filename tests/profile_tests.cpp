@@ -66,17 +66,17 @@ int main() {
             rejected([&] { (void)profile_key({1,plate}); }, "Reject invalid plate without fallback");
         }
         rejected([] { (void)profile_key({0,"ABC"}); }, "Reject missing model");
-        validate_profile({-100,100,-100,100});
-        validate_profile({100,-100,100,-100});
+        validate_profile({-200,200,-200,200});
+        validate_profile({200,-200,200,-200});
         validate_profile({0,0,0,0,-150,150});
         validate_profile({0,0,0,0,150,-150});
-        validate_profile({0,0,0,0,0,0,75,150,150,75});
-        for(const Profile p:std::vector<Profile>{{0,0,0,0,0,0,74,100,100,100},{0,0,0,0,0,0,100,151,100,100},
+        validate_profile({0,0,0,0,0,0,75,120,150,75});
+        for(const Profile p:std::vector<Profile>{{0,0,0,0,0,0,74,100,100,100},{0,0,0,0,0,0,121,100,100,100},{0,0,0,0,0,0,100,121,100,100},
                 {0,0,0,0,0,0,100,100,74,100},{0,0,0,0,0,0,100,100,100,151}})
             rejected([&]{validate_profile(p);},"Reject invalid wheel scales independently");
         for(const Profile p:std::vector<Profile>{{0,0,0,0,-151,0},{0,0,0,0,151,0},{0,0,0,0,0,-151},{0,0,0,0,0,151}})
             rejected([&]{validate_profile(p);},"Reject camber outside degree limits");
-        for (const Profile p : std::vector<Profile>{{-101,0,0,0},{101,0,0,0},{0,-101,0,0},{0,101,0,0},{0,0,-101,0},{0,0,101,0},{0,0,0,-101},{0,0,0,101}}) {
+        for (const Profile p : std::vector<Profile>{{-201,0,0,0},{201,0,0,0},{0,-201,0,0},{0,201,0,0},{0,0,-201,0},{0,0,201,0},{0,0,0,-201},{0,0,0,201}}) {
             rejected([&] { validate_profile(p); }, "Reject out-of-range adjustment");
         }
 
@@ -112,6 +112,14 @@ int main() {
         const auto independent=read(store.path_for(a));
         check(independent.starts_with("schema=4\n"),"Explicit save must upgrade schema");
         check(independent.find("\nheight_mm=")==std::string::npos,"Do not retain ambiguous global keys");
+        auto oversized=independent;
+        oversized.replace(oversized.find("front_wheel_diameter_percent=110"),std::string("front_wheel_diameter_percent=110").size(),"front_wheel_diameter_percent=150");
+        oversized.replace(oversized.find("rear_wheel_diameter_percent=95"),std::string("rear_wheel_diameter_percent=95").size(),"rear_wheel_diameter_percent=121");
+        write(store.path_for(a),oversized);
+        check(store.load(a)==Profile{-25,15,40,-10,-35,20,120,120,125,90},"Legacy saved diameter must cap both axles without losing other settings");
+        check(read(store.path_for(a))==oversized,"Clamped legacy diameter read rewrote personal profile");
+        store.save(a,*store.load(a));
+        check(read(store.path_for(a)).find("front_wheel_diameter_percent=120\n")!=std::string::npos,"Explicit Save did not persist capped diameter");
         const std::vector<std::string> bad_axles={
             independent+"front_height_mm=0\n", // Duplicate.
             independent+"height_mm=0\n", // Mixed schemas.
@@ -122,13 +130,14 @@ int main() {
             independent.substr(0,independent.find("rear_wheel_width_percent=")), // Missing dimension.
             independent+"front_wheel_width_percent=100\n", // Duplicate dimension.
             std::string("schema=4\n")+schema3.substr(schema3.find('\n')+1)+"front_wheel_diameter_percent=74\nrear_wheel_diameter_percent=100\nfront_wheel_width_percent=100\nrear_wheel_width_percent=100\n",
+            std::string("schema=4\n")+schema3.substr(schema3.find('\n')+1)+"front_wheel_diameter_percent=151\nrear_wheel_diameter_percent=100\nfront_wheel_width_percent=100\nrear_wheel_width_percent=100\n",
             std::string("schema=4\n")+schema3.substr(schema3.find('\n')+1)+"front_wheel_diameter_percent=100\nrear_wheel_diameter_percent=100\nfront_wheel_width_percent=100\nrear_wheel_width_percent=151\n",
             schema2.substr(schema2.find('\n')+1).insert(0,"schema=3\n")+"front_camber_tenths=-151\nrear_camber_tenths=0\n",
             schema2.substr(schema2.find('\n')+1).insert(0,"schema=3\n")+"front_camber_tenths=0\nrear_camber_tenths=151\n",
             schema2.substr(schema2.find('\n')+1).insert(0,"schema=3\n")+"front_camber_tenths=0.5\nrear_camber_tenths=0\n",
             "schema=2\nmodel=0123456789abcdef\nplate_hex=414243313233\nfront_height_mm=0\nfront_track_width_mm=0\nrear_track_width_mm=0\n", // Missing rear height.
-            "schema=2\nmodel=0123456789abcdef\nplate_hex=414243313233\nfront_height_mm=0\nrear_height_mm=101\nfront_track_width_mm=0\nrear_track_width_mm=0\n",
-            "schema=2\nmodel=0123456789abcdef\nplate_hex=414243313233\nfront_height_mm=0\nrear_height_mm=0\nfront_track_width_mm=0\nrear_track_width_mm=-101\n"
+            "schema=2\nmodel=0123456789abcdef\nplate_hex=414243313233\nfront_height_mm=0\nrear_height_mm=201\nfront_track_width_mm=0\nrear_track_width_mm=0\n",
+            "schema=2\nmodel=0123456789abcdef\nplate_hex=414243313233\nfront_height_mm=0\nrear_height_mm=0\nfront_track_width_mm=0\nrear_track_width_mm=-201\n"
         };
         for(const auto& text:bad_axles) {
             write(store.path_for(a),text);
@@ -150,7 +159,7 @@ int main() {
             "schema=1\nmodel=0123456789abcdef\nplate_hex=414243313234\nheight_mm=0\ntrack_width_mm=0\n",
             "schema=1\nmodel=0123456789abcdef\nplate_hex=414243313233\nheight_mm=0.5\ntrack_width_mm=0\n",
             "schema=1\nmodel=0123456789abcdef\nplate_hex=414243313233\nheight_mm=999999999999999\ntrack_width_mm=0\n",
-            "schema=1\nmodel=0123456789abcdef\nplate_hex=414243313233\nheight_mm=0\ntrack_width_mm=-101\n",
+            "schema=1\nmodel=0123456789abcdef\nplate_hex=414243313233\nheight_mm=0\ntrack_width_mm=-201\n",
             good+std::string("\0\n",2), std::string(4097,'x')+"\n", good+"broken\n"
         };
         for (const auto& text : corrupt) {

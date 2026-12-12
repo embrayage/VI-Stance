@@ -47,6 +47,7 @@ void make_car(std::uint64_t handle,std::uint64_t model,const char* plate) {
 void step() {on_tick(nullptr,0.5);}
 }
 namespace vi_stance {
+bool initialize_geometry_backend(std::string&) noexcept {return false;}
 bool observe_vehicle(vise::NativeHandle handle,VehicleObservation& out,bool) noexcept {
     const auto it=cars.find(handle.lo);
     if(it==cars.end() || !it->second.alive || !it->second.readable) return false;
@@ -135,7 +136,7 @@ int main() {
         check(!g.identity && cars[1].writes==before_switch,"Character switch wrote during transition");
         ++active_ped;++cars[1].generation;cars[1].value={};switching=false;step();
         check(g.pending==mission_profile && cars[1].value==mission_profile,"Character switch lost desired settings/recovery");
-        // Every row reset must leave the other five offsets unchanged.
+        // Every row reset must leave the other nine values unchanged.
         for(const auto& row:settings) {
             g.pending={-20,15,30,-10,-12,7,110,95,120,90};apply_pending();
             auto expected=g.pending;expected.*(row.field)=row.neutral;
@@ -144,8 +145,15 @@ int main() {
         }
         for(unsigned n=0;n<200;++n)execute(Command::FrontDiameterDown);
         check(g.pending.front_wheel_diameter_percent==75,"Minimum diameter clamp");
+        for(unsigned n=0;n<200;++n){execute(Command::FrontDiameterUp);execute(Command::RearDiameterUp);}
+        check(g.pending.front_wheel_diameter_percent==120 && g.pending.rear_wheel_diameter_percent==120,
+              "Both diameter controls must stop at +20 percent");
         for(unsigned n=0;n<200;++n)execute(Command::RearWheelWidthUp);
         check(g.pending.rear_wheel_width_percent==150 && g.pending.front_wheel_width_percent==120,"Wheel-width clamp/axle isolation");
+        for(unsigned n=0;n<100;++n){execute(Command::FrontHeightDown);execute(Command::RearHeightUp);execute(Command::FrontWidthUp);execute(Command::RearWidthDown);}
+        check(g.pending.front_height_mm==-200 && g.pending.rear_height_mm==200 &&
+              g.pending.front_track_width_mm==200 && g.pending.rear_track_width_mm==-200,
+              "Extended independent height/track bounds must clamp at +/-200 mm");
         // A recreated last-player vehicle is discovered while on foot, without
         // forcing the player to re-enter it just to apply an existing profile.
         g.store->save({123,"CAR A"},mission_profile);

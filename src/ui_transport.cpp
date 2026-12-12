@@ -121,6 +121,7 @@ void UiTransport::publish(const UiState& state) noexcept {
     put(228,static_cast<std::int32_t>(state.values.front_wheel_width_percent));
     put(232,static_cast<std::int32_t>(state.values.rear_wheel_diameter_percent));
     put(236,static_cast<std::int32_t>(state.values.rear_wheel_width_percent));
+    for(unsigned i=0;i<4;++i)put(240+i*4,state.visual_stats[i]);
     snapshot.revision.fetch_add(1,std::memory_order_release);
 }
 std::vector<UiRequest> UiTransport::poll(){

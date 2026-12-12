@@ -1,6 +1,7 @@
 // Plate lookup adapted from VISE scarlett_runtime.cpp (MIT, letilav0/VISE).
 // Geometry observations are not evidence that a field can safely be written.
 #include "vi_stance/vehicle.hpp"
+#include "vi_stance/visual_scale.hpp"
 #include "vi_stance/geometry_math.hpp"
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -47,6 +48,7 @@ bool guards_match(std::uintptr_t base) noexcept {
         {plate_text_rva, {0x48,0x8b,0x81,0x88,0x00,0x00,0x00,0x48,0x8d,0x91,0x80,0x00}},
         {c32_rva, {0x89,0xc8,0x25,0x00,0x00,0x3e,0x00,0x3d,0x00,0x00,0x04,0x00}},
         {wheel_rva, {0x41,0x89,0xd0,0x41,0x8d,0x40,0xe2,0x83,0xf8,0x15,0x77,0x21}},
+        {0x04e258a0, {0x56,0x48,0x83,0xec,0x20,0x48,0x89,0xce,0xe8,0x43,0x00,0x00}},
         // Cached slot 0 is consumed before steering/spin animation by these
         // exact-build rig functions. Camber never edits shared handling data.
         {0x05125b00, {0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x53,0x48}},
@@ -65,7 +67,8 @@ bool guards_match(std::uintptr_t base) noexcept {
     unsigned char actual_visual[sizeof(visual)]{};
     if (!read_bytes(base+visual_height_rva,actual_visual,sizeof(visual)) ||
         std::memcmp(actual_visual,visual,sizeof(visual))!=0) return false;
-    return true;
+    std::string dimensions_error;
+    return initialize_wheel_dimensions(base,dimensions_error);
 }
 std::uintptr_t image() noexcept {
     static std::uintptr_t cached{}; // Script tick owns access.
@@ -146,6 +149,11 @@ bool observe_vehicle(vise::NativeHandle handle, VehicleObservation& out, bool ca
     } catch (...) { out={}; return false; }
 }
 bool geometry_bindings_verified() noexcept { return image()!=0; }
+bool initialize_geometry_backend(std::string& error) noexcept {
+    const auto base=image();
+    if(!base){error="Supported game image unavailable";return false;}
+    return initialize_wheel_dimensions(base,error);
+}
 namespace {
 bool set_height(std::uintptr_t base, std::uintptr_t wheel, std::uintptr_t runtime, float value) noexcept {
     __try {
@@ -180,7 +188,6 @@ bool valid_basis(const WheelBasis& basis) noexcept {
     for (unsigned row=0;row<3;++row) {
         float length{};
         for(unsigned j=0;j<3;++j) length+=basis[row*4+j]*basis[row*4+j];
-        // Include guarded per-instance dimension scales, not only unit binds.
         if(length<0.0625f || length>16.0f) return false;
     }
     return true;
@@ -210,6 +217,7 @@ bool read_binding(const VehicleObservation& vehicle, unsigned index, WheelBindin
     out.applied_x=x;
     if (!read(out.root_x-0x30,out.original_basis) || !valid_basis(out.original_basis)) return false;
     out.applied_basis=out.original_basis;
+    if(!capture_wheel_dimensions(out.wheel,out.dimensions))return false;
     out.left=(flags&2)!=0;
     if (out.left!=(index==0 || index==2)) return false;
     out.applied_height=out.original_height;
@@ -273,9 +281,8 @@ bool apply_geometry(GeometryBinding& binding,Profile adjustment,std::string& err
             target_shift[i]=track_shift(w.left,adjustment.track_for_wheel(i));
             target_x[i]=persistent_track_target(current,w.original_x,w.applied_width_shift,target_shift[i]);
             target_height[i]=height_target(w.original_height,adjustment.height_for_wheel(i));
-            target_basis[i]=wheel_basis_target(w.original_basis,w.left,adjustment.camber_for_wheel(i),
-                                               adjustment.diameter_for_wheel(i),adjustment.width_for_wheel(i));
-            if(!valid_basis(target_basis[i])) {error="Wheel dimension target exceeds guarded rig bounds";return false;}
+            target_basis[i]=camber_target(w.original_basis,w.left,adjustment.camber_for_wheel(i));
+            if(!valid_basis(target_basis[i])) {error="Physical wheel basis exceeds guarded limits";return false;}
             if(!read(w.root_x-0x30,current_basis[i]) || !valid_basis(current_basis[i]) ||
                !read(w.runtime+0x48,current_height[i])) {error="Invalid wheel basis/height";return false;}
             // Cached bind bases are static; accept only our last basis or a
@@ -290,6 +297,17 @@ bool apply_geometry(GeometryBinding& binding,Profile adjustment,std::string& err
                 error="Adjustment exceeds guarded runtime bounds";return false;
             }
         }
+        std::array<std::uintptr_t,4> wheel_addresses{};
+        std::array<WheelDimensionState,4> dimension_states{};
+        std::array<int,4> diameters{},widths{};
+        for(unsigned i=0;i<4;++i) {
+            wheel_addresses[i]=binding.wheels[i].wheel;dimension_states[i]=binding.wheels[i].dimensions;
+            diameters[i]=adjustment.diameter_for_wheel(i);widths[i]=adjustment.width_for_wheel(i);
+        }
+        const bool dimensions_ok=apply_wheel_dimensions(wheel_dimension_natives(base),binding.vehicle.address,binding.vehicle.component,
+            wheel_addresses,dimension_states,diameters,widths,error,true);
+        for(unsigned i=0;i<4;++i)binding.wheels[i].dimensions=dimension_states[i];
+        if(!dimensions_ok)return false;
         for(unsigned i=0;i<4;++i) {
             auto& w=binding.wheels[i];
             float current_x{};
@@ -306,7 +324,10 @@ bool apply_geometry(GeometryBinding& binding,Profile adjustment,std::string& err
                 w.applied_basis=target_basis[i];
                 rig_changed=true;
             }
-            if(rig_changed && !dirty_rig(w.wheel)) {error="Wheel rig refresh failed";return false;}
+            if(rig_changed) {
+                w.dimensions.contact_pending=true;
+                if(!dirty_rig(w.wheel)) {error="Wheel rig refresh failed";return false;}
+            }
             if(std::abs(current_height[i]-target_height[i])>0.0000001f) {
                 if(!set_height(base,w.wheel,w.runtime,target_height[i])) {
                     float actual{};
@@ -316,7 +337,13 @@ bool apply_geometry(GeometryBinding& binding,Profile adjustment,std::string& err
                 w.applied_height=target_height[i];
             }
         }
-        return true;
+        // Refresh contacts only after physical support, track and suspension
+        // changes, so the native cache observes the complete combined target.
+        for(unsigned i=0;i<4;++i)dimension_states[i]=binding.wheels[i].dimensions;
+        const bool contacts_ok=refresh_wheel_contacts(wheel_dimension_natives(base),binding.vehicle.address,
+            binding.vehicle.component,wheel_addresses,dimension_states,error);
+        for(unsigned i=0;i<4;++i)binding.wheels[i].dimensions=dimension_states[i];
+        return contacts_ok;
     } catch(const std::exception& e) {error=e.what();return false;} catch(...) {return false;}
 }
 bool reconcile_wheel(const WheelBinding& old,WheelBinding& now) noexcept {
@@ -340,7 +367,7 @@ bool reconcile_wheel(const WheelBinding& old,WheelBinding& now) noexcept {
     } else if(close_scalar(now.original_x,old.applied_x) || same_root) {
         now.original_x=old.original_x;now.applied_width_shift=old.applied_width_shift;
     }
-    return true;
+    return reconcile_wheel_dimensions(old.dimensions,now.dimensions);
 }
 bool recover_geometry(GeometryBinding& binding,const VehicleObservation& now,std::string& error) noexcept {
     try {

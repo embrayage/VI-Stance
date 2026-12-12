@@ -29,7 +29,7 @@ vise_status_t VISE_CALL native(void*,uint64_t hash,vise_native_ctx_v1* ctx){
     else if(hash==vise::natives::PED::GET_VEHICLE_PED_IS_USING)ctx->returns[0]=occupied;
     return VISE_OK;
 }
-int VISE_CALL begin(void*,const char* title,float,float,float,float,uint32_t){check(std::string(title)=="VI-Stance","Wrong window title");++windows;return 1;}
+int VISE_CALL begin(void*,const char* title,float,float,float,float,uint32_t){check(std::string(title)=="VI-Stance 0.7.1-alpha.1","Wrong window title");++windows;return 1;}
 void VISE_CALL end(void*){}
 void VISE_CALL text(void*,const char* value){labels.emplace_back(value);}
 int VISE_CALL button(void*,const char* label){++buttons;if(press==label){press.clear();return 1;}return 0;}
@@ -53,6 +53,7 @@ struct TemporaryDirectory {
 };
 }
 namespace vi_stance {
+bool initialize_geometry_backend(std::string&) noexcept {return false;}
 bool observe_vehicle(vise::NativeHandle h,VehicleObservation& out,bool) noexcept {
     if(!h.lo || h.lo>2)return false;
     out={};out.handle=h;out.address=static_cast<std::uintptr_t>(h.lo*4096);out.component=out.address+100;

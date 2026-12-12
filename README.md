@@ -1,30 +1,26 @@
 # VI-Stance
 
-**Independent front/rear ride height, track, camber and visual wheel dimensions, with a dedicated UI.**
+## v0.7.1-alpha.1 — wheel sizing and suspension fix
 
-VI-Stance is a Windows x64 C++ plugin for [VISE](https://github.com/letilav0/VISE).
-Profiles are keyed by **model + license plate**. Tuned live cars retain their
-settings after exit, with guarded recovery across internal suspension rebuilds.
+Visible wheel resizing and physical collision dimensions are now synchronized.
+The wheel's own collision cylinder is resized without scaling the suspension
+frame, fixing the high-position suspension lock observed in development builds.
+The corrected version was validated in game by the maintainer, including the
+previously problematic larger wheel sizes.
 
-## v0.7.0-alpha.1: independent wheel diameter and width
-
-The plugin reports `0.7.0-alpha.1`. The old modified VISE Menu companion has been
-removed. This release contains **only our plugin, our UI template and docs**.
-It does not include or patch VISE core, VISE Menu, the Luau runtime, a runner,
-game assets, input bindings or personal profiles.
-
-The dedicated UI uses the **official VISE Luau UI APIs**. Existing C++ geometry,
-profile storage and transition recovery are retained. The original VISE Menu
-can stay installed unchanged; VI-Stance no longer registers controls in it.
+Front/rear diameter remains **75–120%** (maximum **+20%**); wheel width remains
+**75–150%**. Height and total track adjustment extend to **±200 mm**. The requested
+diameter cap is retained. Older valid oversized profiles load at 120% without
+rewriting their files. The F6 panel identifies `VI-Stance 0.7.1-alpha.1`.
 
 ## Features
 
 - Ten compact rows, each with **RESET | - | +** and its current value:
   height, camber, track, wheel diameter and wheel width, independently for each axle.
-- Height and total track width: **5 mm steps**, -100 to +100 mm.
+- Height and total track width: **5 mm steps**, -200 to +200 mm.
 - Camber: **0.1-degree steps**, -15.0 to +15.0 degrees.
-- Wheel diameter (entire rim + tire) and wheel width (thickness): **1% steps**,
-  **75–150%** of the original dimensions. RESET returns that value to **100%**.
+- Wheel diameter (entire rim + tire): **75–120%**, maximum **+20%**.
+- Wheel width (thickness): **75–150%**. Both use **1% steps**; RESET is **100%**.
 - Per-setting RESET affects only that value. Save/reload/reset-all/delete actions.
 - While the panel is open, runner gameplay keyboard, relative raw mouse and
   XInput inputs are neutralized; UI navigation still reads unfiltered input.
@@ -35,9 +31,9 @@ can stay installed unchanged; VI-Stance no longer registers controls in it.
 
 Track width is the **total axle change**: +20 mm moves each wheel outward by
 10 mm. Negative camber leans tire tops inward; positive leans them outward.
-Wheel width changes thickness, not axle spacing. Wheel dimensions are **visual**:
-collision radius, grip and handling dimensions remain stock. Increasing diameter
-does not automatically raise the car; ride height remains a separate setting.
+Wheel width changes thickness, not axle spacing. Native wheel radii and widths
+are adjusted together with the visual mesh. Larger contact radii can raise the
+car physically; ride height remains a separate suspension setting.
 All adjustments are relative to the captured baseline, not absolute measurements.
 
 ## Requirements
@@ -62,7 +58,7 @@ The current bootstrap uses the standard `plugins/` and `scripts/` runner layout.
 2. If you installed v0.5's modified menu, **restore the official VISE Menu**
    from VISE's own release or your original backup. Keep its personal settings.
 3. Install VISE's official Luau plugin and enable the settings above.
-4. Extract `VI-Stance-v0.7.0-alpha.1-windows-x64.zip` into the runner executable
+4. Extract `VI-Stance-v0.7.1-alpha.1-windows-x64.zip` into the runner executable
    directory, normally `Larp/bin/`.
 5. Launch normally and press **F6** to open VI-Stance.
 
@@ -135,7 +131,7 @@ Use Visual Studio 2022 C++ Build Tools, a Windows SDK and CMake 3.24+:
 .\Build.cmd
 ```
 
-Eight CPU suites cover profile parsing, selection, persistence/recovery, geometry
+Nine CPU suites cover profile parsing, selection, persistence/recovery, geometry
 and baseline math, plugin ABI without VISE Menu, the UI wire protocol and real
 import-slot input filtering/restoration/coexistence on a synthetic PE fixture.
 The actual shipped UI also passes a headless integration check against the

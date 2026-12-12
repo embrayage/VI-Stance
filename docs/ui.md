@@ -22,6 +22,9 @@ Snapshot protocol **2** retains the original six i32 values at offsets 20–40 a
 adds front diameter, front wheel width, rear diameter and rear wheel width at
 224, 228, 232 and 236 respectively. Feedback ends at byte 223; total size remains
 256 bytes. The plugin and UI template must be updated together.
+Local development also uses the reserved tail at 240/244/248/252 for diagnostic call,
+output, scaled and invalid counters. These do not expose vehicle pointers.
+The window title identifies the local development version for user-run tests.
 Vehicle state is copied to the UI on script ticks; render callbacks use cached
 values and enqueue named actions only. No raw vehicle pointers are exposed to UI.
 

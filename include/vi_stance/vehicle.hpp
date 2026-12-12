@@ -7,6 +7,7 @@
 #include <filesystem>
 #include "vi_stance/profile.hpp"
 #include "vi_stance/geometry_math.hpp"
+#include "vi_stance/visual_scale.hpp"
 
 namespace vi_stance {
 struct WheelObservation {
@@ -26,6 +27,7 @@ struct VehicleObservation {
 };
 bool observe_vehicle(vise::NativeHandle handle, VehicleObservation& out, bool capture_wheels = false) noexcept;
 bool geometry_bindings_verified() noexcept;
+bool initialize_geometry_backend(std::string& error) noexcept;
 void write_observation(const std::filesystem::path& directory, const VehicleObservation& observation);
 struct WheelBinding {
     std::uintptr_t wheel{}, runtime{}, info{}, root_x{};
@@ -33,6 +35,7 @@ struct WheelBinding {
     float original_x{};
     float applied_x{};
     WheelBasis original_basis{}, applied_basis{};
+    WheelDimensionState dimensions{};
     bool left{};
 };
 struct GeometryBinding {

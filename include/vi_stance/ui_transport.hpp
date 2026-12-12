@@ -22,6 +22,7 @@ struct UiState {
     std::uint64_t generation{},model{};
     Profile values{};
     std::string plate,feedback;
+    std::array<std::uint32_t,4> visual_stats{};
 };
 class UiTransport {
 public:

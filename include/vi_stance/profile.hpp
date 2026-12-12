@@ -13,7 +13,7 @@ struct VehicleIdentity {
     bool operator==(const VehicleIdentity&) const = default;
 };
 
-// Relative millimetres, camber tenths of a degree and visual size percentages,
+// Relative millimetres, camber tenths of a degree and wheel size percentages,
 // not engine offsets. Wheel-size 100 means the captured original dimensions.
 // Track width is the total axle
 // width change: a geometry backend would move each side by half this value.
@@ -61,13 +61,14 @@ struct Profile {
     bool operator==(const Profile&) const = default;
 };
 
-inline constexpr int kMinAdjustmentMm = -100;
-inline constexpr int kMaxAdjustmentMm = 100;
+inline constexpr int kMinAdjustmentMm = -200;
+inline constexpr int kMaxAdjustmentMm = 200;
 // Tenths of a degree; negative means the top of each tire leans inward.
 inline constexpr int kMinCamberTenths = -150;
 inline constexpr int kMaxCamberTenths = 150;
 inline constexpr int kMinWheelScalePercent = 75;
-inline constexpr int kMaxWheelScalePercent = 150;
+inline constexpr int kMaxWheelDiameterPercent = 120;
+inline constexpr int kMaxWheelWidthPercent = 150;
 
 // Only ASCII letters, digits and spaces; at most 8 characters before trimming.
 // Empty plates and model 0 are rejected: there is no model-only fallback.

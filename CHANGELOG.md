@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.7.1-alpha.1 — wheel collision and suspension fix
+
+- Fix visible resizing of the complete rim+tire assembly through the game's
+  per-instance tire/rim mesh controllers; retain separate front/rear settings.
+- Replace the scaled suspension-frame workaround with true per-instance cylinder
+  collision resizing. Clone shared bounds through the native engine, update radius
+  and width, recompute bounds/inertia, refit the compound and then refresh contacts.
+- Preserve the original suspension frame scale; camber still rotates it. A native
+  refit failure retains pending work for a retry, without modifying global models.
+- Limit diameter to **75–120%** (maximum **+20%**), with 1% steps and RESET 100%.
+  Wheel width remains **75–150%**, independently from axle track.
+- Expand front/rear ride height and total track limits to **−200…+200 mm**,
+  retaining 5 mm steps. Camber retains independent 0.1-degree steps.
+- Read older valid saved diameters of 121–150% as 120%, without rewriting user
+  files or discarding other settings. Explicit Save persists the capped value.
+- Keep official VISE unchanged; no experimental animation hook is included.
+- Fix suspension locking in the high position after driving with resized wheels:
+  actual wheel collision dimensions now follow the requested diameter/width while
+  the suspension frame keeps its original scale.
+- Nine CPU suites and official Luau/UI integration pass. The maintainer validated
+  the corrected suspension in game, including previously problematic sizes.
+
 ## v0.7.0-alpha.1 — independent visual wheel dimensions
 
 - Add front/rear diameter for the complete rim+tire assembly and front/rear wheel

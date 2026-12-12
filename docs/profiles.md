@@ -30,15 +30,20 @@ rear_wheel_width_percent=115
 
 - Negative height lowers the chosen axle relative to the captured baseline.
 - Positive track width widens the chosen axle by that **total** amount.
-- Height/track must be integers in `[-100, 100]`.
+- In v0.7.1-alpha.1, height/track must be integers in `[-200, 200]`.
+  Earlier releases accept only `[-100, 100]` and reject saved values outside it.
 - Camber must be integer tenths in `[-150, 150]` (-15 to +15 degrees).
   Negative values lean the tire tops inward; positive values lean outward.
   The menu changes camber by one tenth (0.1 degree) per action.
 - The embedded model and plate must match the requested vehicle's identity.
-- Diameter/width must be integer percentages in `[75, 150]`, with **100** neutral.
+- Diameter must be an integer percentage in `[75, 120]` (maximum +20%).
+  Width remains an integer percentage in `[75, 150]`; **100** is neutral for both.
+  Older valid schema-4 saved diameters in `[121, 150]` load as **120** in memory,
+  without rewriting the file. Values outside the old range remain invalid.
   The menu changes each by **1%**; its row RESET returns only that field to 100.
   Diameter scales the whole rim+tire radially; width scales thickness rather
-  than track. Collision/handling dimensions are not changed.
+  than track. The corrected physical/visible sizing and suspension were validated in game;
+  v0.7.1-alpha.1 retains the requested +20% diameter cap.
 - Plates allow at most eight ASCII letters, digits or spaces before trimming.
   Case and outer padding are normalized; internal spaces remain significant.
 

@@ -50,25 +50,6 @@ int main() {
         const WheelBasis scaled={2,0,0,0,0,1.5f,0,0,0,0,0.5f,0};
         const auto rotated=camber_target(scaled,false,150);
         close(rotated[0]*rotated[0]+rotated[2]*rotated[2],4,"Camber did not preserve authored scale");
-        const auto axis_length=[](const WheelBasis& b,unsigned row){float sum=0;for(unsigned j=0;j<3;++j)sum+=b[row*4+j]*b[row*4+j];return std::sqrt(sum);};
-        const Profile dimensions{-20,15,40,-10,-35,20,120,90,110,140};
-        for(unsigned wheel=0;wheel<4;++wheel){
-            const bool left=wheel==0 || wheel==2;
-            const auto b=wheel_basis_target(identity,left,dimensions.camber_for_wheel(wheel),dimensions.diameter_for_wheel(wheel),dimensions.width_for_wheel(wheel));
-            close(axis_length(b,0),wheel<2?1.1f:1.4f,"Wheel width leaked to the other axle or radial axes");
-            close(axis_length(b,1),wheel<2?1.2f:0.9f,"Diameter did not scale the first radial axis");
-            close(axis_length(b,2),axis_length(b,1),"Diameter ovalized the rim/tire instead of scaling both radial axes equally");
-            float dot=0;for(unsigned j=0;j<3;++j)dot+=b[j]*b[8+j];close(dot,0,"Camber with unequal wheel sizes introduced shear");
-            close(std::atan2(b[8],b[10]),dimensions.camber_for_wheel(wheel)*(left?-1.0f:1.0f)*3.14159265358979323846f/1800,"Dimensions changed camber angle");
-            close(track_shift(left,dimensions.track_for_wheel(wheel)),track_shift(left,wheel<2?40:-10),"Wheel width altered track spacing");
-            auto repeated=identity;for(unsigned n=0;n<10000;++n)repeated=wheel_basis_target(identity,left,dimensions.camber_for_wheel(wheel),dimensions.diameter_for_wheel(wheel),dimensions.width_for_wheel(wheel));
-            if(repeated!=b)throw std::runtime_error("Repeated wheel dimensions drifted");
-        }
-        if(wheel_basis_target(scaled,false,0,100,100)!=scaled)throw std::runtime_error("Wheel-size RESET lost the captured original scale");
-        const auto enlarged=wheel_basis_target(scaled,false,0,150,125);
-        close(axis_length(enlarged,0),2.5f,"Width did not preserve the authored baseline");
-        close(axis_length(enlarged,1),2.25f,"Diameter did not preserve authored longitudinal scale");
-        close(axis_length(enlarged,2),0.75f,"Diameter did not preserve authored up scale");
         std::cout<<"Geometry units/idempotence/engine-transform-preservation checks passed.\n";
         return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
