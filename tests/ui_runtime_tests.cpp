@@ -33,7 +33,7 @@ vise_status_t VISE_CALL native(void*,uint64_t hash,vise_native_ctx_v1* ctx){
     else if(hash==vise::natives::VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING)ctx->returns[0]=engine_running;
     return VISE_OK;
 }
-int VISE_CALL begin(void*,const char* title,float,float,float,float,uint32_t){check(std::string(title)=="VI-Stance 0.8.3-alpha.1","Wrong window title");++windows;return 1;}
+int VISE_CALL begin(void*,const char* title,float,float,float,float,uint32_t){check(std::string(title)=="VI-Stance 0.8.4-alpha.1","Wrong window title");++windows;return 1;}
 void VISE_CALL end(void*){}
 void VISE_CALL text(void*,const char* value){labels.emplace_back(value);}
 int VISE_CALL button(void*,const char* label){++buttons;if(press==label){press.clear();return 1;}return 0;}
@@ -64,7 +64,7 @@ bool observe_vehicle(vise::NativeHandle h,VehicleObservation& out,bool) noexcept
     out.model=123;out.plate=h.lo==1?"UI CAR A":"UI CAR B";out.wheel_count=4;return true;
 }
 bool geometry_bindings_verified() noexcept{return true;}
-bool read_suspension_sample(const GeometryBinding&,SuspensionSample&) noexcept{return false;}
+bool read_suspension_sample(const GeometryBinding&,SuspensionSample&,std::array<float,4>&) noexcept{return false;}
 bool bind_geometry(const VehicleObservation& o,GeometryBinding& out,std::string&) noexcept{out={};out.vehicle=o;out.bound=true;return true;}
 bool apply_geometry(GeometryBinding& b,Profile p,std::string&) noexcept{if(!b.bound)return false;car_values[b.vehicle.handle.lo]=p;return true;}
 bool apply_airfit_geometry(GeometryBinding& b,Profile p,const Stance& s,std::string& e) noexcept {return apply_geometry(b,with_stance(p,s),e);}
@@ -157,6 +157,20 @@ int wmain(int argc,wchar_t** argv){
         lua_tick(lua_user,.05);press="Apply 1##air_apply_1";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
         for(int i=0;i<45;++i){lua_tick(lua_user,.05);on_tick(nullptr,.05);dispatch(0);}
         check(stance_of(car_values[1])==air_saved && !g.air.transition.active(),"UI Apply Preset failed to animate to its endpoint");
+        lua_tick(lua_user,.05);press="[ ] Static##air_mode_static";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        lua_tick(lua_user,.05);labels.clear();dispatch(0);
+        check(g.air.config.static_slot==0 && contains("STATIC / Preset 1") && !contains("Automatic stop"),"F6 Static mode did not replace Airfit controls");
+        const auto presets=std::find(labels.begin(),labels.end(),"PRESETS");
+        const auto mode=std::find(labels.begin(),labels.end(),"SUSPENSION MODE");
+        check(std::find(labels.begin(),labels.end(),"REAR")<presets && presets<mode && mode!=labels.end(),"Wrong F6 section order");
+        press="+##front_height";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        check(car_values[1].front_height_mm==air_saved[0]+5,"Static blocked F6 ride height adjustment");
+        lua_tick(lua_user,.05);press="Save Preset 3##air_save_3";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        check(g.air_store->load({123,"UI CAR A"}).presets[2].values[0]==air_saved[0]+5,"Static F6 save failed");
+        lua_tick(lua_user,.05);press="Apply 1##air_apply_1";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        check(stance_of(car_values[1])==air_saved && g.geometry.rigid,"F6 recall did not retain rigid mode");
+        press="[ ] Airfit##air_mode_airfit";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        check(!g.air.config.is_static(),"F6 failed to return to Airfit");
         lua_tick(lua_user,.05);press="[ ] Rear first##air_order_rear";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
         check(g.air.config.order==AirOrder::RearFirst && g.air_store->load({123,"UI CAR A"}).order==AirOrder::RearFirst,"UI transition selector was not saved");
         lua_tick(lua_user,.05);press="Bind: Unbound##air_bind_1";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
@@ -187,7 +201,7 @@ int wmain(int argc,wchar_t** argv){
         };
         g.pending.front_height_mm=25;apply_pending();publish_ui();drawn.clear();
         pointer_frame(3,0,0,0,0,0,0);
-        check(drawn.contains("Save profile") && drawn.contains("VI-Stance 0.8.3-alpha.1"),"Independent HUD did not render buttons/title");
+        check(drawn.contains("Save profile") && drawn.contains("VI-Stance 0.8.4-alpha.1"),"Independent HUD did not render buttons/title");
         const auto [sx,sy]=drawn.at("Save profile");
         pointer_frame(11,sx+2,sy+2,1,0,sx+2,sy+2);
         pointer_frame(3,sx+2,sy+2,1,1,sx+2,sy+2);

@@ -1,5 +1,17 @@
 # Geometry backend and verification scope
 
+## Static suspension (experimental)
+
+The game measures compression from full extension. At the same ride height
+one tested car had a 130 mm neutral compression and 205 / 215 mm stroke.
+Moving the neutral point to zero lifted the wheels clear of the ground.
+Static now keeps the native per-wheel neutral position, limits compression
+relative to that position and uses the native history reset for rebound
+outside the tolerance. The nominal clearance is 0.05 mm, not a guarantee of
+zero motion between physics ticks. Switching back to Airfit rebuilds native
+limits at the current ride height. No shared handling values are changed.
+Ground contact and actual rigidity may vary by vehicle and terrain.
+
 ## Persistent vehicle lifetime
 
 Menu selection and geometry ownership have separate lifetimes. On foot, the car just left stays
@@ -55,13 +67,18 @@ one physics activation request to initialize parked wheel runtimes; successful
 initial application also wakes/briefly settles physics. Existing binding and
 ownership validation remain required before any geometry write.
 
-### Delivery handoff
+### Parking and delivery handoff
 
 The local client detected a delivered car and wrote its saved offsets before
 entry. A wheel target is not a measurement of the body's physical height.
-For the first 30 seconds after discovery, a tracked four-wheel car with height
-offsets can get a single additional settling pass after one second at rest
-within 30 m. Require an empty driver seat, no attachment or airborne state,
+Each discovered four-wheel car with height offsets or Static retains its
+own pending check until the player reaches the parking area. A car streamed
+while the player is upstairs no longer loses the check after 30 seconds.
+Wait for one second at rest within 30 m and 4 m of vertical separation.
+When the player is in a known different interior, defer unless within 2 m.
+Leaving beyond 40 m or 6 m vertically rearms the approach; an initial pass
+farther than 10 m allows one closer check. A settled car is not kept awake.
+Require an empty driver seat, no attachment or airborne state,
 world collision ready and no active transition. Only an explicitly static
 body receives a request to become dynamic. The next guarded geometry frame
 replays the height setter and the normal wake path runs for one second.
@@ -70,9 +87,11 @@ histories remained unchanged with an alternating pair of values about 8 mm
 apart. A physical interaction changed the histories and restored the expected
 stance without changing the saved targets. This is a heuristic, not a sensor
 for absolute ride height. After a normal wake, compare validated samples for
-one second. Only if the unequal A/B/A/B pattern remains unchanged on every
-wheel (gap >1 mm), the driver seat is still free, physics is present and
-root speed is at most 0.02 m/s, request a single -0.05 m/s vertical velocity.
+one second. Look for an unchanged unequal A/B/A/B pattern on every wheel
+(gap >1 mm), or a flat history consistent with the previous stock position
+on both sides of one axle (non-rigid, target at least 20 mm, tolerance 10 mm).
+Only if the driver seat is still free, physics is present and root speed is
+at most 0.02 m/s, request one -0.05 m/s vertical velocity per tracked instance.
 Preserve X/Y. Do not teleport, unfreeze, change gravity or write travel values.
 Log changes after the request without repeating it. The successful in-game delivery used the normal wake. The vertical fallback has simulation coverage only.
 

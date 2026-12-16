@@ -32,6 +32,18 @@ enum class Command : std::size_t { FrontHeightUp, FrontHeightDown, RearHeightUp,
     FrontDiameterUp,FrontDiameterDown,FrontDiameterReset,RearDiameterUp,RearDiameterDown,RearDiameterReset,
     FrontWheelWidthUp,FrontWheelWidthDown,FrontWheelWidthReset,RearWheelWidthUp,RearWheelWidthDown,RearWheelWidthReset,
     Save, Load, Reset, Erase, Capture, Status, Count };
+enum class ParkingStage { Disabled, Waiting, VerifyWake, VerifyNudge, Done };
+struct ParkingWake {
+    ParkingStage stage=ParkingStage::Disabled;
+    std::optional<double> stationary;
+    std::optional<SuspensionSample> sample;
+    std::uintptr_t component{};
+    bool nudged{},close_pass{};
+    void arm() noexcept {
+        stage=ParkingStage::Waiting;
+        stationary.reset();sample.reset();close_pass=false;
+    }
+};
 struct RetainedVehicle {
     GeometryBinding geometry;
     Profile pending,applied;
@@ -41,12 +53,7 @@ struct RetainedVehicle {
     bool profile_loaded=true;
     AirVehicle air{};
     std::uintptr_t initialization_wake_component{};
-    // Only armed for a newly discovered, never-selected saved car.
-    double delivery_window{};
-    std::optional<double> stationary_time;
-    bool delivery_woken{},delivery_nudged{};
-    std::optional<SuspensionSample> delivery_sample;
-    std::uintptr_t sampled_component{};
+    ParkingWake parking;
 };
 struct State {
     const vise_host_api_v1* host{};
@@ -78,7 +85,8 @@ struct State {
     SavedVehicleIndex saved_index;double discovery_elapsed{};
     bool discovery_dirty=true,discovery_error{};
 } g;
-void ensure_airfit(AirVehicle&,const Profile&,const VehicleIdentity&);
+void ensure_airfit(AirVehicle&,Profile&,const VehicleIdentity&);
+void load_static_stance(AirVehicle&,Profile&);
 bool air_command(const std::string&);
 void poll_air_keys();
 void tick_airfit(double);
@@ -237,6 +245,7 @@ void invalidate_selection() noexcept {
     // Selection lifetime is independent of geometry lifetime. In particular,
     // leaving a car cancels queued UI actions, not that car's adjustments.
     if(g.identity) {
+        g.air_capture=-1;
         try {g.retained.push_back({std::move(g.geometry),g.pending,g.applied,g.geometry_applied,false,
                                   g.observation,g.profile_loaded,std::move(g.air)});}
         catch(...) {
@@ -255,26 +264,60 @@ bool same_instance(const VehicleObservation& a,const VehicleObservation& b) noex
     return a.handle.lo==b.handle.lo && a.handle.hi==b.handle.hi && a.address==b.address &&
         a.model==b.model && a.plate==b.plate;
 }
-void settle_delivery(RetainedVehicle& car,double elapsed) {
-    if(car.delivery_window<=0)return;
-    car.delivery_window=std::max(0.0,car.delivery_window-elapsed);
+bool frozen_at_stock(const SuspensionSample& travel,const std::array<float,4>& centers,const Profile& target) {
+    // At rest on a stock, sleeping car, compression minus the new neutral
+    // position still matches the requested height delta. Require both sides
+    // of an axle, not just one wheel unloaded by a slope or curb.
+    for(unsigned axle:{0u,2u}){
+        const int mm=axle==0?target.front_height_mm:target.rear_height_mm;
+        if(std::abs(mm)<20)continue;
+        const auto missed=[&](unsigned i){
+            const auto& w=travel[i];
+            return w[0]>0 && w[0]==w[1] && w[1]==w[2] && w[2]==w[3] &&
+                   std::abs((w[0]-centers[i])*1000.0f-mm)<=10.0f;
+        };
+        if(missed(axle) && missed(axle+1))return true;
+    }
+    return false;
+}
+void settle_parked_car(RetainedVehicle& car,double elapsed) {
+    auto& wake=car.parking;
+    if(wake.stage==ParkingStage::Disabled)return;
     const auto& now=car.observation;
     const auto handle=now.handle;
     const vise::game::NativeInvoker inv(g.host);
     namespace entity=vise::natives::ENTITY;
-    // Delivery scripts may park the body after the wheel values have already
-    // been written. Wait for a nearby, unattended, grounded car at rest.
+    // Streaming a car is not the same event as arriving at its parking spot.
+    // No timer runs while upstairs, outside the activation area or waiting
+    // for the world. Hysteresis prevents repeated wakes on the boundary.
+    if(wake.component!=now.component){wake.arm();wake.component=now.component;}
+    const auto ped=inv.try_call<vise::NativeHandle>(vise::natives::PLAYER::PLAYER_PED_ID);
+    if(!ped || !sane_discovery_handle(*ped)){wake.stationary.reset();wake.sample.reset();return;}
+    const auto player=inv.try_call<vise::Vec3>(entity::GET_ENTITY_COORDS,*ped,true);
+    const auto pos=inv.try_call<vise::Vec3>(entity::GET_ENTITY_COORDS,handle,true);
+    if(!player || !pos || !vise::game::is_finite(*player) || !vise::game::is_finite(*pos)){
+        wake.stationary.reset();wake.sample.reset();return;
+    }
+    const float dz=std::abs(pos->z-player->z);
+    const float distance=std::hypot(pos->x-player->x,pos->y-player->y,dz);
+    if(distance>40 || dz>6){wake.arm();return;}
+    if(distance>30 || dz>4){wake.stationary.reset();wake.sample.reset();return;}
+    const auto inside=inv.try_call<int>(vise::natives::INTERIOR::GET_INTERIOR_FROM_ENTITY,*ped);
+    if(inside && *inside>0 && distance>2){
+        const auto garage=inv.try_call<int>(vise::natives::INTERIOR::GET_INTERIOR_FROM_ENTITY,handle);
+        if(garage && *garage!=*inside){wake.arm();return;}
+    }
+    if(wake.stage==ParkingStage::Done){
+        if(wake.close_pass || distance>10)return;
+        // A car first settled on the far side of the lot may only gain
+        // its full physics body once the player walks up to it.
+        wake.arm();
+    }
     const auto ready=[&]{
         if(!car.geometry_applied || car.air.transition.active() || now.wheel_count!=4 ||
-           (!car.pending.front_height_mm && !car.pending.rear_height_mm))return false;
+           (!car.pending.front_height_mm && !car.pending.rear_height_mm && !car.geometry.rigid))return false;
         const auto speed=inv.try_call<float>(entity::GET_ENTITY_SPEED,handle);
         if(!speed || !std::isfinite(*speed) || *speed<0 || *speed>0.14f)return false;
-        const auto ped=inv.try_call<vise::NativeHandle>(vise::natives::PLAYER::PLAYER_PED_ID);
-        if(!ped || !sane_discovery_handle(*ped))return false;
-        const auto player=inv.try_call<vise::Vec3>(entity::GET_ENTITY_COORDS,*ped,true);
-        const auto pos=inv.try_call<vise::Vec3>(entity::GET_ENTITY_COORDS,handle,true);
-        if(!player || !pos || !vise::game::is_finite(*player) || !vise::game::is_finite(*pos) ||
-           std::hypot(pos->x-player->x,pos->y-player->y,pos->z-player->z)>30.0f)return false;
         return inv.try_call<bool>(vise::natives::VEHICLE::IS_VEHICLE_SEAT_FREE,handle,std::int32_t{-1})==true &&
             inv.try_call<bool>(entity::IS_ENTITY_ATTACHED,handle)==false &&
             inv.try_call<bool>(entity::IS_ENTITY_IN_AIR,handle)==false &&
@@ -282,30 +325,30 @@ void settle_delivery(RetainedVehicle& car,double elapsed) {
             inv.try_call<bool>(entity::HAS_COLLISION_LOADED_AROUND_ENTITY,handle)==true;
     };
     if(!ready()){
-        car.stationary_time.reset();
-        if(car.delivery_woken)car.delivery_window=0;
+        wake.stationary.reset();wake.sample.reset();
+        if(wake.stage==ParkingStage::VerifyWake)wake.arm();
+        else if(wake.stage==ParkingStage::VerifyNudge)wake.stage=ParkingStage::Done;
         return;
     }
-    if(car.delivery_woken){
+    if(wake.stage!=ParkingStage::Waiting){
         // A successful native call is not proof of suspension movement.
         // Compare the same four histories across a full second after waking.
-        SuspensionSample travel{};
-        if(!read_suspension_sample(car.geometry,travel)){car.delivery_window=0;return;}
-        if(!car.delivery_sample){
-            car.delivery_sample=travel;car.sampled_component=now.component;car.stationary_time=0;
+        SuspensionSample travel{};std::array<float,4> centers{};
+        if(!read_suspension_sample(car.geometry,travel,centers)){wake.sample.reset();return;}
+        if(!wake.sample){
+            wake.sample=travel;wake.stationary=0;
             return;
         }
-        if(now.component!=car.sampled_component){car.delivery_window=0;return;}
         const auto key=profile_key({now.model,now.plate});
-        if(travel!=*car.delivery_sample){
-            log(VISE_LOG_INFO,"VI-Stance delivery suspension changed: "+key+(car.delivery_nudged?" after vertical wake":" after normal wake"));
-            car.delivery_window=0;return;
+        if(travel!=*wake.sample){
+            log(VISE_LOG_INFO,"VI-Stance parked suspension changed: "+key+(wake.stage==ParkingStage::VerifyNudge?" after vertical wake":" after normal wake"));
+            wake.stage=ParkingStage::Done;return;
         }
-        *car.stationary_time+=elapsed;
-        if(*car.stationary_time<1.0)return;
-        car.delivery_window=0;
-        if(car.delivery_nudged){
-            log(VISE_LOG_WARN,"VI-Stance delivery suspension unchanged after vertical wake: "+key);
+        *wake.stationary+=elapsed;
+        if(*wake.stationary<1.0)return;
+        if(wake.stage==ParkingStage::VerifyNudge){
+            wake.stage=ParkingStage::Done;
+            log(VISE_LOG_WARN,"VI-Stance parked suspension unchanged; no repeated vertical wake: "+key);
             return;
         }
         // Both stuck deliveries showed a repeated A/B/A/B signature with
@@ -313,37 +356,41 @@ void settle_delivery(RetainedVehicle& car,double elapsed) {
         const bool stale=std::all_of(travel.begin(),travel.end(),[](const auto& w){
             return std::abs(w[0]-w[1])>0.001f && w[0]==w[2] && w[1]==w[3];
         });
-        if(!stale)return;
+        const bool stock=!car.geometry.rigid && frozen_at_stock(travel,centers,car.pending);
+        if((!stale && !stock) || wake.nudged){wake.stage=ParkingStage::Done;return;}
         const auto velocity=inv.try_call<vise::Vec3>(entity::GET_ENTITY_VELOCITY,handle,std::int32_t{-1});
         if(!velocity || !vise::game::is_finite(*velocity) ||
            std::hypot(velocity->x,velocity->y,velocity->z)>0.02f ||
            inv.try_call<bool>(entity::DOES_ENTITY_HAVE_PHYSICS,handle)!=true){
-            log(VISE_LOG_INFO,"VI-Stance vertical wake skipped: velocity/physics not ready "+key);
+            // Revalidate a fresh, stable history before retrying. Do not
+            // consume the only nudge because the parking lot is streaming.
+            wake.sample.reset();
             return;
         }
         // One small world-Z wake only. Keep both horizontal components and
         // never change gravity, freeze flags, coordinates or wheel travel.
         if(!inv.invoke_void(vise::natives::PHYSICS::ACTIVATE_PHYSICS,handle) ||
            !inv.invoke_void(entity::SET_ENTITY_VELOCITY,handle,vise::Vec3{velocity->x,velocity->y,-0.05f})){
+            wake.stage=ParkingStage::Done;
             log(VISE_LOG_WARN,"VI-Stance vertical wake unavailable: "+key);return;
         }
-        car.delivery_nudged=true;car.delivery_window=2.0;car.stationary_time=0;
+        wake.nudged=true;wake.stage=ParkingStage::VerifyNudge;wake.stationary=0;
         car.air.physics_settle_remaining=1.0;
-        log(VISE_LOG_INFO,"VI-Stance delivery vertical wake requested: "+key);
+        log(VISE_LOG_INFO,"VI-Stance parking vertical wake requested: "+key+(stale?" frozen history":" stock pose"));
         return;
     }
-    if(!car.stationary_time){car.stationary_time=0;return;}
-    *car.stationary_time+=elapsed;
-    if(*car.stationary_time<1.0)return;
+    if(!wake.stationary){wake.stationary=0;return;}
+    *wake.stationary+=elapsed;
+    if(*wake.stationary<1.0)return;
     const auto stationary=inv.try_call<bool>(entity::IS_ENTITY_STATIC,handle);
     const auto physics=inv.try_call<bool>(entity::DOES_ENTITY_HAVE_PHYSICS,handle);
     if(!stationary || !physics || (!*stationary && !*physics))return;
     // A static body needs to become dynamic before an ordinary wake can work.
     if(*stationary && !inv.invoke_void(entity::SET_ENTITY_DYNAMIC,handle,true))return;
-    car.delivery_woken=true;
+    wake.stage=ParkingStage::VerifyWake;wake.close_pass=distance<=10;
     car.geometry.refresh_height=true;
     car.air.physics_settle_remaining=std::max(1.0,car.air.physics_settle_remaining);
-    log(VISE_LOG_INFO,"VI-Stance delivery settle: "+profile_key({now.model,now.plate})+
+    log(VISE_LOG_INFO,"VI-Stance parking wake: "+profile_key({now.model,now.plate})+" distance_m="+std::to_string(int(distance))+
         " static="+std::to_string(*stationary)+" physics="+std::to_string(*physics));
 }
 void maintain_retained(double elapsed) {
@@ -399,7 +446,7 @@ void maintain_retained(double elapsed) {
             it->applied=it->pending;
             if(needs_wake)log(VISE_LOG_INFO,"VI-Stance saved settings applied to tracked plate "+now.plate);
         }
-        settle_delivery(*it,elapsed);
+        settle_parked_car(*it,elapsed);
         if(recovered && it->geometry_applied)log(VISE_LOG_INFO,"VI-Stance parked geometry recovered for plate "+now.plate);
         if(!it->geometry_applied && !it->warned) log(VISE_LOG_WARN,"VI-Stance parked plate "+now.plate+" temporarily unavailable: "+error);
         it->warned=!it->geometry_applied;
@@ -458,7 +505,7 @@ bool refresh_vehicle() {
             std::string error;
             if(!bind_geometry(g.observation,g.geometry,error)) log(VISE_LOG_WARN,"VI-Stance geometry unavailable: "+error);
         }
-        try{ensure_airfit(g.air,g.pending,identity);}catch(const std::exception& e){log(VISE_LOG_WARN,e.what());}
+        if(g.profile_loaded)try{ensure_airfit(g.air,g.pending,identity);}catch(const std::exception& e){log(VISE_LOG_WARN,e.what());}
         try {apply_pending();}catch(const std::exception& e){log(VISE_LOG_WARN,e.what());}
         g.feedback=g.geometry_applied?"Settings applied.":"Waiting for vehicle geometry...";
         status();
@@ -482,7 +529,7 @@ void discover_last_vehicle() {
     try {
         if(const auto saved=g.store->load({now.model,now.plate})) {
             RetainedVehicle entry{};entry.observation=now;entry.pending=*saved;
-            if(now.wheel_count==4)entry.delivery_window=30.0;
+            if(now.wheel_count==4)entry.parking.arm();
             g.retained.push_back(std::move(entry));
         }
     }catch(const std::exception&) {} // Transitions/I/O failure: retry next poll.
@@ -521,10 +568,11 @@ void discover_nearby_saved_vehicles(){
             else {
                 if(!g.air_store)continue;
                 entry.air.config=g.air_store->load({now.model,now.plate});
-                if(!entry.air.config.automatic || std::none_of(entry.air.config.presets.begin(),entry.air.config.presets.end(),[](const auto& p){return p.saved;}))continue;
+                if(!entry.air.config.is_static() && (!entry.air.config.automatic || std::none_of(entry.air.config.presets.begin(),entry.air.config.presets.end(),[](const auto& p){return p.saved;})))continue;
+                load_static_stance(entry.air,entry.pending);
                 entry.air.transition.reset(stance_of(entry.pending));entry.air.loaded=true;
             }
-            entry.delivery_window=30.0;
+            entry.parking.arm();
             entry.observation=std::move(now);g.retained.push_back(std::move(entry));
             log(VISE_LOG_INFO,"VI-Stance discovered nearby saved car: "+profile_key({*model,g.retained.back().observation.plate}));
             }catch(const std::exception& e){
@@ -538,7 +586,7 @@ void discover_nearby_saved_vehicles(){
 void execute(Command cmd) {
     if (!g.identity) return;
     if(cmd==Command::Save || cmd==Command::Erase)g.discovery_dirty=true;
-    if(cmd!=Command::Save && cmd!=Command::Capture && cmd!=Command::Status)cancel_air_to_current();
+    if(cmd!=Command::Save && cmd!=Command::Capture && cmd!=Command::Status && !g.air.config.is_static())cancel_air_to_current();
     switch(cmd) {
     case Command::FrontDiameterUp:g.pending.front_wheel_diameter_percent=std::min(kMaxWheelDiameterPercent,g.pending.front_wheel_diameter_percent+1);break;
     case Command::FrontDiameterDown:g.pending.front_wheel_diameter_percent=std::max(kMinWheelScalePercent,g.pending.front_wheel_diameter_percent-1);break;
@@ -598,6 +646,10 @@ void execute(Command cmd) {
     default: return;
     }
     if(cmd!=Command::Save && cmd!=Command::Capture && cmd!=Command::Status) {
+        if(g.air.config.is_static()){
+            g.air.transition.reset(stance_of(g.pending));
+            g.air.physics_settle_remaining=0.5;
+        }
         apply_pending();
         if(cmd<Command::Save)g.feedback="Setting updated.";
     }
@@ -659,7 +711,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
         if (const auto rc=api.check();rc!=VISE_OK) return rc;
         if (!api.has_capability("script_tick")) return VISE_ERR_NOT_SUPPORTED;
         if (g.host) return VISE_ERR_ALREADY_REGISTERED;
-        if (const auto rc=vise::fill_info(info,"vi-stance","0.8.3-alpha.1","TeamX");rc!=VISE_OK) return rc;
+        if (const auto rc=vise::fill_info(info,"vi-stance","0.8.4-alpha.1","TeamX");rc!=VISE_OK) return rc;
         g.home=module_home(); g.store=std::make_unique<ProfileStore>(g.home/"profiles");
         g.air_store=std::make_unique<AirfitStore>(g.home/"airlift");
         try{g.air_bindings=g.air_store->load_bindings();}catch(const std::exception& e){log(VISE_LOG_WARN,e.what());}

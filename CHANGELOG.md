@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.8.4-alpha.1 — Static suspension and parking wake
+
+- Choose **Airfit** or **Static** per car in F6 or on the phone. Static limits
+  physical suspension travel around each wheel's native neutral position.
+  Switching back to Airfit restores normal travel and automatic preferences.
+- Keep all ten adjustments, three preset slots, bindings and profile controls
+  available in Static. Manual preset changes take effect immediately.
+- Reorder F6: wheel and suspension adjustments, presets and bindings, then
+  mode selection and Airfit-specific controls.
+- Replace the fixed 30-second parking wake window with per-car checks on
+  approach. Account for floor separation, interior changes, delayed collisions
+  and a return to the same parking spot. Keep the vertical fallback bounded.
+- The apartment scenario with two personal cars passed in simulation only.
+  Static remains experimental. Switch to Airfit before downgrading.
+
 ## v0.8.3-alpha.1 — Saved cars at first appearance, Airfit and phone bundle
 
 - Ship one Windows ZIP containing VI-Stance, F6, the optional phone interface

@@ -24,6 +24,7 @@ struct SimulatedCar {
     vise::Vec3 velocity{};
     unsigned velocity_writes{};
     SuspensionSample travel{};
+    std::array<float,4> neutral{};
 };
 std::map<std::uint64_t,SimulatedCar> cars;
 std::uint64_t occupied{};
@@ -33,6 +34,7 @@ std::uint64_t last_vehicle{},active_ped=999;
 std::vector<vise::NativeHandle> nearby_cars;
 std::vector<std::uint64_t> nearby_array;
 std::map<std::uint64_t,vise::Vec3> scene_positions;
+std::map<std::uint64_t,int> interiors;
 bool nearby_available=true;
 void check(bool value,const char* why) {if(!value) throw std::runtime_error(why);}
 vise_status_t VISE_CALL capability(void*,vise_str_view_t,int32_t* yes) { *yes=1;return VISE_OK; }
@@ -87,6 +89,10 @@ vise_status_t VISE_CALL native(void*,uint64_t hash,vise_native_ctx_v1* ctx) {
         reinterpret_cast<std::uint64_t*>(ctx->args[2])[0]=reinterpret_cast<std::uintptr_t>(nearby_array.data());return VISE_OK;
     }
     if(hash==vise::natives::ENTITY::GET_ENTITY_MODEL){const auto it=cars.find(ctx->args[0]);ctx->returns[0]=it!=cars.end() && it->second.alive?it->second.observation.model:0;return VISE_OK;}
+    if(hash==vise::natives::INTERIOR::GET_INTERIOR_FROM_ENTITY){
+        const auto it=interiors.find(ctx->args[0]);if(it==interiors.end())return VISE_ERR_UNAVAILABLE;
+        ctx->returns[0]=it->second;return VISE_OK;
+    }
     if(hash==vise::natives::ENTITY::GET_ENTITY_COORDS){
         const auto it=scene_positions.find(ctx->args[0]);if(it==scene_positions.end())return VISE_ERR_UNAVAILABLE;
         ctx->returns[0]=std::bit_cast<std::uint32_t>(it->second.x)|(static_cast<std::uint64_t>(std::bit_cast<std::uint32_t>(it->second.y))<<32);
@@ -114,8 +120,8 @@ bool observe_vehicle(vise::NativeHandle handle,VehicleObservation& out,bool) noe
     out=it->second.observation;return true;
 }
 bool geometry_bindings_verified() noexcept {return true;}
-bool read_suspension_sample(const GeometryBinding& b,SuspensionSample& out) noexcept {
-    out=cars.at(b.vehicle.handle.lo).travel;return true;
+bool read_suspension_sample(const GeometryBinding& b,SuspensionSample& out,std::array<float,4>& centers) noexcept {
+    const auto& car=cars.at(b.vehicle.handle.lo);out=car.travel;centers=car.neutral;return true;
 }
 bool bind_geometry(const VehicleObservation& o,GeometryBinding& out,std::string&) noexcept {
     auto& car=cars[o.handle.lo];
@@ -240,6 +246,10 @@ int main() {
         g.air_store=std::make_unique<AirfitStore>(g.store->directory()/"airlift");
         make_car(6,999,"AIR TEST");occupied=6;step();
         g.pending={-10,15,20,25,-5,10,110,115,130,140};apply_pending();
+        const auto initial=g.pending;air_command("air_mode_static");cars[6].native_secondary=20;step();
+        check(g.geometry.rigid && cars[6].value==initial && cars[6].world_height==initial.front_height_mm &&
+            g.air_store->load({999,"AIR TEST"}).is_static(),"Enabling Static without presets changed the stance");
+        cars[6].native_secondary=0;air_command("air_mode_airfit");
         air_command("air_save_1");const auto preset1=g.pending;
         g.pending={-80,-50,60,55,-35,-20,110,115,130,140};apply_pending();air_command("air_save_2");const auto preset2=g.pending;
         g.pending=preset1;apply_pending();air_command("air_order_front");air_command("air_apply_2");
@@ -283,6 +293,40 @@ int main() {
         occupied=6;step();air_command("air_parked");check(g.air.config.parked==-1,"Parked selector did not cycle back to Off");
         cars[6].engine_running=false;for(int i=0;i<45;++i)on_tick(nullptr,.05);
         check(cars[6].value==preset2,"Disabled Parked changed existing automatic behavior");
+        air_command("air_parked");air_command("air_apply_3");on_tick(nullptr,.05);
+        check(g.air.transition.active(),"Missing active Airfit transition before Static");
+        cars[6].available=false;
+        bool refused=false;
+        try{air_command("air_static_1");}catch(const std::exception&){refused=true;}
+        check(refused && !g.air_store->load({999,"AIR TEST"}).is_static() && g.air.transition.active(),"Failed Static activation was persisted");
+        cars[6].available=true;apply_pending();
+        air_command("air_static_1");
+        check(g.air.config.static_slot==0 && g.geometry.rigid && !g.air.transition.active() && cars[6].value==preset1,"Static did not immediately supersede a transition");
+        check(g.air_store->load({999,"AIR TEST"}).static_slot==0,"Static selection was not saved");
+        air_command("air_apply_3");check(cars[6].value==preset3 && g.geometry.rigid && !g.air.transition.active(),"Static recall did not switch instantly");
+        air_command("air_apply_1");air_command("air_auto");
+        execute(Command::FrontHeightUp);execute(Command::RearWidthDown);execute(Command::FrontCamberDown);
+        auto edited=preset1;edited.front_height_mm+=5;edited.rear_track_width_mm-=5;--edited.front_camber_tenths;
+        cars[6].native_secondary=50;cars[6].speed=0;
+        for(int i=0;i<60;++i)on_tick(nullptr,.05);
+        cars[6].engine_running=true;cars[6].speed=5;
+        for(int i=0;i<60;++i)on_tick(nullptr,.05);
+        check(cars[6].value==edited && cars[6].world_height==edited.front_height_mm &&
+            g.air.config.automatic && g.air.config.presets[0].values==stance_of(preset1),"Static edits did not persist at runtime or changed the saved slot");
+        air_command("air_apply_1");check(cars[6].value==preset1,"Reapplying the same slot did not discard edits");
+        execute(Command::FrontHeightUp);air_command("air_save_1");execute(Command::Reset);
+        check(g.geometry.rigid && cars[6].value==Profile{},"Reset all should not unlock Static");
+        air_command("air_apply_1");check(cars[6].value.front_height_mm==edited.front_height_mm &&
+            g.air_store->load({999,"AIR TEST"}).presets[0].values==stance_of(cars[6].value),"Static save/recall failed");
+        g.pending=preset1;apply_pending();
+        execute(Command::FrontDiameterUp);check(cars[6].value.front_wheel_diameter_percent==111 && g.air.selected==0,"Static blocked wheel sizing");
+        execute(Command::FrontDiameterDown);
+        air_command("air_static_3");check(cars[6].value==preset3 && g.air.selected==2,"Static slot change failed");
+        occupied=0;step();cars[6].value={};step();
+        check(cars[6].value==preset3,"Static was lost after exit");
+        occupied=6;step();air_command("air_mode_airfit");
+        for(int i=0;i<55;++i)on_tick(nullptr,.05);
+        check(!g.air.config.is_static() && !g.geometry.rigid && cars[6].value==preset2 && g.air.config.automatic,"Returning to Airfit lost the original automatic settings");
         g.air_queue.push_back(g.selection.stamp(std::string("air_apply_2")));make_car(7,111,"AIROTHER");occupied=7;on_tick(nullptr,.05);
         check(g.air.selected==-1 && g.feedback.find("ignored")!=std::string::npos,"Stale Airfit action affected another vehicle");
         g.air_store->erase({999,"AIR TEST"});g.air_store.reset();
@@ -364,6 +408,9 @@ int main() {
         make_car(19,1019,"MANUAL");scene_positions[19]={10,0,0};nearby_cars.push_back({19,0});
         g.air_store->save_preset({1019,"MANUAL"},0,parked_pose);g.discovery_dirty=true;step();
         check(cars[19].writes==0,"A manual-only preset was arbitrarily selected before entry");
+        AirConfig fixed=g.air_store->load({1019,"MANUAL"});fixed.static_slot=0;
+        g.air_store->save_settings({1019,"MANUAL"},fixed);step();
+        check(cars[19].value==with_stance({},parked_pose) && !g.store->load({1019,"MANUAL"}),"Static-only car failed on first appearance");
         make_car(20,1020,"EXTERNAL");scene_positions[20]={10,0,0};nearby_cars.push_back({20,0});step();
         g.store->save({1020,"EXTERNAL"},delivered);
         for(int i=0;i<50;++i)on_tick(nullptr,.05);
@@ -408,6 +455,56 @@ int main() {
         check(cars[24].body_pose==delivered && cars[24].velocity_writes==1,"Stale parked suspension did not receive exactly one vertical wake");
         for(int id=25;id<=29;++id)check(!cars[id].velocity_writes,"Unexpected nudge on settled, unreadable, moving, attached or changing car");
         run_frames(80);check(cars[24].velocity_writes==1 && !shipment.velocity_writes,"Repeated or unnecessary parked nudge");
+        // A save can stream both personal cars long before the player gets
+        // downstairs. The same handles stay live, without any second spawn.
+        invalidate_selection();g.retained.clear();occupied=last_vehicle=0;
+        scene_positions[active_ped]={0,0,45};interiors[active_ped]=10;
+        nearby_cars={{30,0},{31,0},{32,0}};
+        for(int id:{30,31,32}){
+            make_car(id,1030,id==30?"LEFT":id==31?"RIGHT":"OTHER");
+            scene_positions[id]={float(id-25),0,0};interiors[id]=0;
+            cars[id].sleepy_physics=true;cars[id].static_body=true;
+        }
+        g.store->save({1030,"LEFT"},delivered);
+        g.air_store->save_preset({1030,"RIGHT"},2,parked_pose);
+        g.air_store->save_settings({1030,"RIGHT"},air_only);
+        cars[31].engine_running=false;cars[31].ignores_wake=true;cars[31].travel=frozen;
+        g.discovery_dirty=true;
+        for(int i=0;i<180;++i)step();
+        check(g.retained.size()==2 && !cars[30].dynamic_requests && !cars[31].dynamic_requests,"Distant cars used up their parking wake");
+        scene_positions[active_ped]={0,0,0};interiors[active_ped]=0;
+        cars[31].waiting_for_collision=true;run_frames(90);
+        check(cars[30].body_pose==delivered && !cars[31].dynamic_requests,"Late arrival did not wake the ready car independently");
+        cars[31].waiting_for_collision=false;run_frames(110);
+        check(cars[31].body_pose==with_stance({},parked_pose) && cars[31].velocity_writes==1,"Second car lost its Parked wake during loading");
+        check(!g.identity && !cars[32].writes && !cars[32].wakes,"Parking wake selected a car or affected a different plate");
+        const auto parked_wakes=cars[30].wakes;
+        for(int i=0;i<90;++i)step();
+        check(cars[30].wakes==parked_wakes && cars[31].velocity_writes==1,"Parking wake kept firing at rest");
+        scene_positions[active_ped]={0,0,12};interiors[active_ped]=10;
+        cars[30].static_body=true;cars[30].body_pose={};
+        run_frames(80);check(cars[30].dynamic_requests==1,"A car below the apartment was activated upstairs");
+        scene_positions[active_ped]={0,0,2};run_frames(80);
+        check(cars[30].dynamic_requests==1,"Interior boundary consumed the next wake");
+        interiors[active_ped]=0;run_frames(90);
+        check(cars[30].dynamic_requests==2 && cars[30].body_pose==delivered,"Returning downstairs did not rearm the same car");
+        check(cars[31].velocity_writes==1,"Re-entering the parking area repeated a vertical nudge");
+        // A sleeping car can have a completely flat history at its old stock
+        // pose. Reject ordinary uneven loading and actual suspension motion.
+        for(int id:{33,34,35}){
+            make_car(id,id+1000,"GARAGE");scene_positions[id]={float(id-30),0,0};
+            nearby_cars.push_back({std::uint64_t(id),0});auto& parked=cars[id];
+            parked.sleepy_physics=parked.static_body=parked.ignores_wake=true;
+            parked.neutral={.19f,.19f,.17f,.17f};
+            for(auto& wheel:parked.travel)wheel.fill(.13f);
+            g.store->save({parked.observation.model,"GARAGE"},delivered);
+        }
+        cars[34].travel[1].fill(.25f);cars[34].travel[3].fill(.21f);
+        cars[35].velocity_available=false;g.discovery_dirty=true;run_frames(90);
+        check(cars[33].velocity_writes==1 && cars[33].body_pose==delivered,"A flat frozen axle at the old stance was missed");
+        check(!cars[34].velocity_writes && !cars[35].velocity_writes,"A loaded or unverified car received a vertical wake");
+        cars[35].velocity_available=true;run_frames(50);
+        check(cars[35].velocity_writes==1,"Temporary velocity failure consumed the parking wake");
         nearby_cars.clear();scene_positions.clear();g.retained.clear();g.air_store.reset();
         for(const VehicleIdentity identity:std::array<VehicleIdentity,3>{{{123,"CAR A"},{456,"LATEIO"},{789,"LATERIG"}}})
             g.store->erase(identity);

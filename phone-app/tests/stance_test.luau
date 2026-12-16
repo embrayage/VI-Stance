@@ -184,6 +184,10 @@ local function execute(c: string)
         A.selected = i - 1
         A.transition = 3
         P.feedback = "Moving to Airfit preset " .. i .. "."
+    elseif c == "air_mode_static" then
+        A.staticSlot = 1
+    elseif c == "air_mode_airfit" then
+        A.staticSlot = 0
     elseif c == "air_auto" then
         local nxt = not A.automatic
         if nxt and (not A.presets[A.moving + 1].saved or not A.presets[A.stopped + 1].saved) then
@@ -234,7 +238,7 @@ local function publish()
     buffer.writei32(b, 232, P.v.rear_diameter)
     buffer.writei32(b, 236, P.v.rear_wheel_width)
     local A = P.air
-    buffer.writeu32(b, 256, (if A.automatic then 1 else 0) + (if A.transition > 0 then 4 else 0))
+    buffer.writeu32(b, 256, (if (A.staticSlot or 0)>0 then 16 elseif A.automatic then 1 else 0) + (if A.transition > 0 then 4 else 0))
     buffer.writei32(b, 260, A.order)
     buffer.writei32(b, 264, A.duration)
     buffer.writei32(b, 268, A.moving + 1)
@@ -253,6 +257,7 @@ local function publish()
     buffer.writei32(b, 288, if A.transition > 0 then 1000 - A.transition * 250 else 0)
     buffer.writei32(b, 432, A.parked + 1)
     buffer.writei32(b, 436, 1)
+    buffer.writei32(b, 440, A.staticSlot or 0)
     P.block = b
 end
 
@@ -1000,9 +1005,9 @@ print("== 4 the badge switches the lower part: every part has the controller's k
 for _ = 1, 3 do
     pad("DPAD_DOWN") -- the badge
 end
-check(shown("Luft") and shown("1/8"), "the badge shows the part: Luft, 1 of 8")
+check(shown("Luft") and shown("1/9"), "the badge shows the part: Luft, 1 of 9")
 pad("A")
-check(shown("Sturz") and shown("2/8") and shown("VORNE") and shown("HINTEN"), "A on the badge: camber, on the same keys")
+check(shown("Sturz") and shown("2/9") and shown("VORNE") and shown("HINTEN"), "A on the badge: camber, on the same keys")
 check(shown("Testwagen GT"), "the car stays on the screen")
 pad("DPAD_UP")
 pad("DPAD_UP") -- camber front, its up key
@@ -1014,25 +1019,25 @@ check(P.v.front_camber == 0, "left on the key steps it back")
 pad("DPAD_DOWN")
 pad("DPAD_DOWN") -- the badge
 pad("DPAD_RIGHT")
-check(shown("Spur") and shown("3/8"), "right on the badge: track")
+check(shown("Spur") and shown("3/9"), "right on the badge: track")
 pad("DPAD_LEFT")
-check(shown("2/8"), "left on the badge goes back a part")
+check(shown("2/9"), "left on the badge goes back a part")
 pad("DPAD_RIGHT")
 
 print("== 5 wheel parts")
 pad("A")
-check(shown("Radgröße") and shown("4/8") and shown("100%"), "the wheel size part")
+check(shown("Radgröße") and shown("4/9") and shown("100%"), "the wheel size part")
 pad("DPAD_UP") -- wheel size front, its down key
 pad("A")
 check(P.v.front_diameter == 99 and shown("99%"), "A on the down key: wheel size front -1%")
 dump("part_size")
 pad("DPAD_DOWN") -- the badge
 pad("A")
-check(shown("Radbreite") and shown("5/8"), "the wheel width part")
+check(shown("Radbreite") and shown("5/9"), "the wheel width part")
 pad("A")
 
 print("== 6 automatic and sequence")
-check(shown("6/8") and shown("AUTO") and shown("An/Aus") and shown("Fahren") and shown("Parken"), "the automatic part: word keys")
+check(shown("6/9") and shown("AUTO") and shown("An/Aus") and shown("Fahren") and shown("Parken"), "the automatic part: word keys")
 pad("DPAD_UP")
 pad("DPAD_UP") -- on/off
 pad("A")
@@ -1082,7 +1087,7 @@ pad("DPAD_UP") -- the badge
 
 print("== 7 profile part")
 pad("A")
-check(shown("8/8") and shown("Speichern") and shown("Löschen"), "the profile part")
+check(shown("8/9") and shown("Speichern") and shown("Löschen"), "the profile part")
 pad("DPAD_UP")
 pad("DPAD_UP") -- save
 pad("A")
@@ -1100,7 +1105,18 @@ check(done_has("erase") and shown("Profil gelöscht"), "the second press deletes
 pad("DPAD_UP")
 pad("DPAD_UP") -- the badge
 pad("A")
-check(shown("VORNE") and shown("1/8"), "after the last part the air keys again")
+check(shown("Mode") and shown("9/9") and shown("Static"), "Mode appears after Profile")
+P.air.presets[1] = {saved=true,0,0,0,0,0,0}
+pad("DPAD_UP")
+pad("A")
+check(done_has("air_mode_static") and shown("1/7"), "Static keeps the editable controls")
+pad("DPAD_UP")
+pad("A")
+check(done_has("air_mode_airfit") and shown("9/9"), "Return to Airfit mode")
+pad("DPAD_DOWN")
+pad("DPAD_DOWN")
+pad("A")
+check(shown("VORNE") and shown("1/9"), "after the last part the air keys again")
 
 print("== 8 no car, VI-Stance gone")
 P.selected = false
@@ -1173,7 +1189,7 @@ open_app()
 tick(110) -- the language is read every 5 s
 tick(25) -- opened once its icon was there (6 s after the load), past its start screen
 check(shown("Ready") and shown("FRONT") and shown("Air"), "English when the game is English")
--- 0.3.2: every language through all eight parts of the controller
+-- 0.3.2: every language through all nine parts of the controller
 for _ = 1, 3 do
     pad("DPAD_DOWN") -- the badge
 end
@@ -1190,8 +1206,8 @@ for _, l in { "en", "de", "fr", "es", "it", "pt", "pl" } do
     W.lang = joaat(l)
     tick(110) -- the language is read every 5 s
     local all = true
-    for p = 1, 8 do
-        if not (shown(p .. "/8") and shown(PART_WORDS[l][p])) then
+    for p = 1, 9 do
+        if not (shown(p .. "/9") and shown(PART_WORDS[l][p] or "Mode")) then
             all = false
             print("  " .. l .. " part " .. p .. " not shown as " .. PART_WORDS[l][p])
         end
@@ -1200,7 +1216,7 @@ for _, l in { "en", "de", "fr", "es", "it", "pt", "pl" } do
         end
         pad("A") -- the next part
     end
-    check(all, "0.3.2: " .. l .. ": all eight parts drawn in its words")
+    check(all, "0.3.2: " .. l .. ": all nine parts drawn in its words")
 end
 check(not logged("drawing the app failed"), "0.3.2: no language breaks the drawing")
 W.lang = joaat("en")

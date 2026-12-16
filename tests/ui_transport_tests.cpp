@@ -46,6 +46,12 @@ int main(){
         check(static_cast<std::int32_t>(read(344))==-25 && static_cast<std::int32_t>(read(364))==-20,"Airfit preset six-value wire mapping mismatch");
         check(read(44)==0x89abcdef && read(48)==0x01234567,"Exact 64-bit generation halves");
         check(read(432)==3 && read(436)==3,"Parked slot and actual automatic state wire mapping mismatch");
+        check(read(440)==0,"Airfit reported a Static slot");
+        state.air.static_slot=2;wire.publish(state);
+        check(read(440)==3 && !(read(256)&1),"Static and automatic Airfit were exposed together");
+        state.air.static_slot=AirConfig::static_manual;wire.publish(state);
+        check(read(440)==0 && (read(256)&16) && !(read(256)&1),"Static without preset should remain rigid");
+        state.air.static_slot=AirConfig::airfit_mode;wire.publish(state);
         check(read(392)==3 && read(396)==120 && read(408)==1080 && read(412)==7 && read(424)==230 && static_cast<int>(read(428))==-120,"Independent HUD pointer wire fields");
         check(static_cast<std::int32_t>(read(24))==-1,"Camber tenths wire units");
         const auto data=fixture.path/"bin/scripts/.data";std::filesystem::create_directories(data);

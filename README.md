@@ -1,12 +1,26 @@
 # VI-Stance
 
-## v0.8.3-alpha.1 — first appearance, Airfit and phone app
+## v0.8.4-alpha.1 — Static suspension and parked cars
 
-**[Download the Windows x64 ZIP](https://github.com/embrayage/VI-Stance/releases/download/v0.8.3-alpha.1/VI-Stance-v0.8.3-alpha.1-windows-x64.zip)**.
-One archive now includes the plugin, F6 panel, Stance phone app and matching car
+**[Download the Windows x64 ZIP](https://github.com/embrayage/VI-Stance/releases/download/v0.8.4-alpha.1/VI-Stance-v0.8.4-alpha.1-windows-x64.zip)**.
+One archive includes the plugin, F6 panel, Stance phone app and matching car
 and rim pictures. Extract both folders beside the runner executable. To install
 only F6 on a fresh setup, extract just `plugins/`. See [phone setup](#phone-app-optional)
 for requirements and how to disable a previously installed app.
+
+Saved cars can now wait for the player to reach the parking level instead of
+losing their physics wake 30 seconds after discovery. Each car checks its own
+collision readiness and suspension response. The two-car apartment scenario
+passed in simulation but has not yet been reproduced in game with this fix.
+
+F6 shows axle and wheel adjustments, then all three presets and bindings,
+then the Airfit / Static selector. Static keeps the current stance and
+changes suspension behavior only. You can still edit, save and recall presets
+using the panel, shortcuts or phone. Switch back to Airfit for automatic
+transitions. The physical travel limit is experimental and may vary by vehicle.
+See [Airfit and Static](docs/airfit.md) for mode selection and storage.
+
+## v0.8.3-alpha.1 — first appearance, Airfit and phone app
 
 - Saved four-wheel cars can receive their stance **before you get in**, including
   personal cars at startup and Scooter Bros deliveries. Discovery checks streamed
@@ -115,7 +129,7 @@ The current bootstrap uses the standard `plugins/` and `scripts/` runner layout.
 2. If you installed v0.5's modified menu, **restore the official VISE Menu**
    from VISE's own release or your original backup. Keep its personal settings.
 3. Install VISE's official Luau plugin and enable the settings above.
-4. Extract `VI-Stance-v0.8.3-alpha.1-windows-x64.zip` into the runner executable
+4. Extract `VI-Stance-v0.8.4-alpha.1-windows-x64.zip` into the runner executable
    directory, normally `Larp/bin/`.
 5. Launch normally and press **F6** to open VI-Stance.
 

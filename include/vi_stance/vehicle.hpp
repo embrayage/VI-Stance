@@ -40,16 +40,21 @@ struct WheelBinding {
     WheelBasis original_basis{}, applied_basis{};
     WheelDimensionState dimensions{};
     bool left{};
+    bool travel_locked{};
 };
 struct GeometryBinding {
     VehicleObservation vehicle{};
     std::array<WheelBinding,4> wheels{};
     bool bound{};
     bool refresh_height{}; // one guarded replay after the delivery handoff
+    bool rigid{};
 };
+// Private per-wheel suspension caches only. The shared handling data is read-only.
+using ResetTravel = void(*)(std::uintptr_t,bool);
+bool sync_static_travel(GeometryBinding&,ResetTravel,std::string& error) noexcept;
 bool bind_geometry(const VehicleObservation&, GeometryBinding&, std::string& error) noexcept;
 using SuspensionSample=std::array<std::array<float,4>,4>;
-bool read_suspension_sample(const GeometryBinding&,SuspensionSample&) noexcept;
+bool read_suspension_sample(const GeometryBinding&,SuspensionSample&,std::array<float,4>& centers) noexcept;
 bool apply_geometry(GeometryBinding&, Profile adjustment, std::string& error) noexcept;
 bool apply_airfit_geometry(GeometryBinding&,Profile,const Stance&,std::string& error) noexcept;
 bool capture_airfit_reference(const GeometryBinding&,std::array<int,2>&,std::string& error) noexcept;

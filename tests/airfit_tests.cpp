@@ -62,6 +62,12 @@ int main(){try{
     check(loaded.reference_set && loaded.native_reference_mm==c.native_reference_mm,"Native suspension reference was not persisted");
     check(loaded.parked==2 && store.load(b).parked==-1,"Parked slot persistence/default mismatch");
     const auto settings=temp.p/"vehicles"/profile_key(a);
+    check(!loaded.is_static(),"Legacy settings defaulted to Static");
+    auto fixed=c;fixed.static_slot=1;reject([&]{store.save_settings(a,fixed);});
+    fixed.static_slot=0;store.save_settings(a,fixed);
+    check(store.load(a).static_slot==0 && store.load(a).automatic && !store.load(b).is_static(),"Static mode leaked or overwrote Airfit");
+    fixed.static_slot=3;reject([&]{store.save_settings(a,fixed);});
+    store.save_settings(a,c);
     std::ifstream legacy_in(settings,std::ios::binary);std::string legacy{std::istreambuf_iterator<char>(legacy_in),{}};legacy_in.close();
     legacy.erase(legacy.find("parked=3\n"),9);
     {std::ofstream old(settings,std::ios::binary);old<<legacy;}

@@ -10,6 +10,8 @@ Profile with_stance(Profile p,const Stance& s) noexcept {
     return p;
 }
 void validate_airfit(const AirConfig& c) {
+    if(c.static_slot < AirConfig::airfit_mode || c.static_slot>2 || (c.static_slot>=0 && !c.presets[c.static_slot].saved))
+        throw std::invalid_argument("Static needs a saved preset");
     if(c.duration_ms<250 || c.duration_ms>10000 || c.moving<0 || c.moving>2 || c.stopped<0 || c.stopped>2 || c.parked<-1 || c.parked>2 || int(c.order)<0 || int(c.order)>2)throw std::invalid_argument("Invalid Airfit settings");
     for(const auto& p:c.presets)for(unsigned i=0;i<6;++i)if(!std::isfinite(p.values[i]) || std::abs(p.values[i])>(i%3==1?150:200))throw std::invalid_argument("Airfit preset outside stance bounds");
     for(int reference:c.native_reference_mm)if(reference<-1000 || reference>1000)throw std::invalid_argument("Invalid native height reference");

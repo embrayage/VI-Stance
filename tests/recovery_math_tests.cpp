@@ -1,10 +1,54 @@
 #include <vi_stance/vehicle.hpp>
 #include <iostream>
 #include <stdexcept>
+#include <cstring>
 using namespace vi_stance;
 void check(bool value) {if(!value) throw std::runtime_error("Recovery baseline regression");}
+struct alignas(16) Runtime {
+    std::uintptr_t owner,info;
+    std::byte padding[0x20]{};
+    float stroke=.26f,unused{},extra{},center=.20f;
+    std::byte middle[0x20]{};
+    std::array<float,4> history{};
+};
+static_assert(offsetof(Runtime,center)==0x3c && offsetof(Runtime,history)==0x60);
+unsigned resets{};
+void reset_history(std::uintptr_t address,bool zero){
+    auto& r=*reinterpret_cast<Runtime*>(address);
+    r.history.fill(zero?0.0f:r.center);++resets;
+}
+void check_rigid_travel(){
+    GeometryBinding b;b.bound=b.rigid=true;b.vehicle.address=0x100000;b.vehicle.wheel_count=4;
+    std::array<Runtime,4> runtimes{};
+    std::array<std::array<std::byte,0x1190>,4> wheels{};
+    for(unsigned i=0;i<4;++i){
+        auto& w=b.wheels[i];auto& r=runtimes[i];r.owner=b.vehicle.address;
+        w.info=r.info=0x200000+(i/2)*0x100;
+        w.runtime=reinterpret_cast<std::uintptr_t>(&r);w.wheel=reinterpret_cast<std::uintptr_t>(wheels[i].data());
+        std::memcpy(wheels[i].data()+0x1180,&w.runtime,sizeof(w.runtime));
+    }
+    std::string error;
+    runtimes[3].owner=0;
+    check(!sync_static_travel(b,reset_history,error) && resets==0 && runtimes[0].stroke==.26f);
+    runtimes[3].owner=b.vehicle.address;
+    check(sync_static_travel(b,reset_history,error) && resets==4);
+    for(const auto& r:runtimes)check(r.stroke>.20f && r.stroke<=.200051f && r.center==.20f && r.history[3]==r.center);
+    check(sync_static_travel(b,reset_history,error) && resets==4);
+    // Measured front/rear neutral position at 0 mm: 130 mm, not 0.05 mm.
+    for(unsigned i=0;i<4;++i){runtimes[i].stroke=i<2?.205f:.215f;runtimes[i].center=.13f;}
+    check(sync_static_travel(b,reset_history,error) && resets==8);
+    for(const auto& r:runtimes)check(r.center==.13f && r.history[0]==.13f && r.stroke>.13f && r.stroke<=.130051f);
+    runtimes[1].history[1]=.09f;
+    check(sync_static_travel(b,reset_history,error) && resets==9 && runtimes[1].history[1]==.13f);
+    b.rigid=false;
+    for(auto& r:runtimes){r.stroke=.26f;r.center=.16f;}
+    check(sync_static_travel(b,reset_history,error) && resets==13);
+    for(const auto& r:runtimes)check(r.history[0]==.16f && r.stroke==.26f);
+    check(sync_static_travel(b,reset_history,error) && resets==13);
+}
 int main() {
     try {
+        check_rigid_travel();
         WheelBinding old{};old.wheel=1;old.runtime=2;old.info=3;old.root_x=4;
         old.original_height=0.01f;old.applied_height=-0.04f;
         old.original_x=-0.02f;old.applied_x=-0.04f;old.applied_width_shift=-0.02f;

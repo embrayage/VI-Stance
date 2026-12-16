@@ -398,6 +398,7 @@ function App.parse(b: buffer?, session: string, after: buffer?): any
         rear_diameter = buffer.readi32(b, 232), rear_wheel_width = buffer.readi32(b, 236),
         air = {
             automatic = bit32.band(air_flags, 1) ~= 0,
+            staticSlot = buffer.readi32(b, 440), rigid = bit32.band(air_flags, 16) ~= 0,
             transition = bit32.band(air_flags, 4) ~= 0,
             manual = bit32.band(air_flags, 8) ~= 0,
             order = buffer.readi32(b, 260), -- 0 all four, 1 front first, 2 rear first
@@ -527,9 +528,11 @@ local KEYS = { { 0x26 }, { 0x28 }, { 0x25 }, { 0x27 }, { 0x0D }, { 0x08, 0x1B } 
 local UP, DOWN, LEFT, RIGHT, ACCEPT, BACK = 1, 2, 3, 4, 5, 6
 local HOLD_SAVE = 0.8 -- seconds A is held on a preset to save it
 -- 0.2.1: what the controller's lower part shows, one after the other (the badge goes on)
-local PARTS = { "air", "camber", "track", "size", "rim", "auto", "flow", "profile" }
+local AIRFIT_PARTS = { "air", "camber", "track", "size", "rim", "auto", "flow", "profile", "mode" }
+local STATIC_PARTS = { "mode", "air", "camber", "track", "size", "rim", "profile" }
 
 function App.new(cfg: any): any
+    local PARTS = AIRFIT_PARTS
     local test: any = (vise :: any).test or {}
     local self: any = {}
     local clock = 0.0
@@ -663,6 +666,12 @@ function App.new(cfg: any): any
     local function build(page: string): { any }
         local rows: { any } = {}
         local air = if state then state.air else nil
+        local fixed = air ~= nil and air.rigid
+        local parts = if fixed then STATIC_PARTS else AIRFIT_PARTS
+        if PARTS ~= parts then
+            PARTS = parts
+            app.part = if fixed then 1 else #PARTS
+        end
         if page == "home" then
             -- 0.2.0: the controller. The presets on the screen, below them the four keys (front up and
             -- down, the badge that opens the menu, rear up and down); left and right on a key adjust too.
@@ -672,7 +681,8 @@ function App.new(cfg: any): any
                 table.insert(items, {
                     label = tostring(i), preset = i, saved = saved, active = air ~= nil and air.active == i,
                     act = function()
-                        send("air_apply_" .. i)
+                        if fixed and not saved then note(tr("fb_pre_first")) return end
+                        send((if fixed then "air_static_" else "air_apply_") .. i)
                     end,
                     hold = function()
                         send("air_save_" .. i)
@@ -701,7 +711,22 @@ function App.new(cfg: any): any
                     danger = danger })
             end
             local AXLES = { air = "height", camber = "camber", track = "width", size = "diameter", rim = "wheel_width" }
-            if AXLES[part] then
+            if part == "mode" then
+                word("Airfit", if fixed then "" else tr("w_on"), "Mode", 1, function() send("air_mode_airfit") end)
+                word("Static", if fixed then tr("w_on") else "", "Mode", 1, function()
+                    if not fixed then send("air_mode_static") end
+                end)
+                local function choose(dir: number)
+                    if not air then return end
+                    for j = 1, 3 do
+                        local i = (math.max(1, air.staticSlot) - 1 + dir * j) % 3 + 1
+                        if air.presets[i].saved then send("air_static_" .. i) return end
+                    end
+                    note(tr("fb_pre_first"))
+                end
+                word("-", if fixed then slot_text(air.staticSlot) else tr("off"), "Static", 2, function() choose(-1) end)
+                word("+", "", "Static", 2, function() choose(1) end)
+            elseif AXLES[part] then
                 arrows("front_" .. AXLES[part], tr("front"), 1)
                 arrows("rear_" .. AXLES[part], tr("rear"), 2)
             elseif part == "auto" then
@@ -1527,6 +1552,7 @@ function App.new(cfg: any): any
         elseif not state.applied then
             return tr("waiting"), C.muted
         end
+        if state.air.rigid then return if state.air.staticSlot > 0 then "Static / " .. slot_text(state.air.staticSlot) else "Static", C.green end
         if state.air.automatic then -- 0.2.1: the automatic's state with it (its part has no room)
             local word = tr(({ [0] = "st_wait", [1] = "st_stopped", [2] = "st_moving", [3] = "st_parked" })[state.air.motion] or "st_wait")
             return tr("ready") .. " · " .. word, C.green
@@ -1928,7 +1954,7 @@ function App.new(cfg: any): any
                 T("STANCE", kx + kw / 2, y + 8 * s, { size = 28 * s, face = "bold", color = C.white, align = "center",
                     tracking = 3 * s })
                 local col = if chosen then C.white else C.muted
-                T(tr(if part == "auto" or part == "profile" then part else "part_" .. part), rcx, y + 16 * s,
+                T(if part == "mode" then "Mode" else tr(if part == "auto" or part == "profile" then part else "part_" .. part), rcx, y + 16 * s,
                     { size = 20 * s, face = "bold", color = col, align = "center", max_width = lcd_w + 40 * s })
                 T(app.part .. "/" .. #PARTS, lcx, y + 16 * s, { size = 20 * s, face = "bold", color = col, align = "center" })
             elseif row.kind == "key" then

@@ -1,5 +1,10 @@
 # Stance: a phone app for VI-Stance (optional)
 
+Use the STANCE badge to select **Mode**, then Airfit or Static. Static keeps
+ride height, camber, track, wheel size and profile controls. Tap a preset
+to apply it or hold to save, as in Airfit. Automatic and sequence controls
+are only available in Airfit.
+
 This folder is optional and comes in addition to the F6 panel: VI-Stance works as before without it. Its own
 home and releases (with the car and rim pictures): https://github.com/bagelshootingvertigo/vise-stance.
 
@@ -47,7 +52,7 @@ When VI-Stance changes it, the app shows "VI-Stance is not running" until it is 
 
 ## Install (game closed)
 
-Extract the **VI-Stance-v0.8.3-alpha.1-windows-x64.zip** release beside the runner
+Extract the **VI-Stance-v0.8.4-alpha.1-windows-x64.zip** release beside the runner
 executable. The plugin, F6 panel, phone app, icon, pictures and lookup tables are
 all included. The phone needs official VISE 0.5.0+, Luau and the UI kit below.
 To disable it, rename `scripts/lib/vise_stance_app.luau` to

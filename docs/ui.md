@@ -38,6 +38,8 @@ adds front diameter, front wheel width, rear diameter and rear wheel width at
 The reserved tail at 240/244/248/252 stores diagnostic call,
 output, scaled and invalid counters. These do not expose vehicle pointers.
 The window title identifies the release version.
+Offset 440 contains the Static slot (0 = Airfit, 1–3 = rigid preset). Static
+suppresses the automatic flag without deleting the user's Airfit preference.
 The extension at 256 stores Airfit flags, order, duration, automatic slot
 choices, preset availability/selection, key-capture status, progress and speed.
 Three six-value presets occupy 296–367; global key/modifier bindings occupy

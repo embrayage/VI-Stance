@@ -1,4 +1,18 @@
-# Airfit — v0.8.3-alpha.1
+# Airfit and Static — 0.8.4-alpha.1
+
+## Static
+
+Airfit and Static are mutually exclusive. Enabling Static keeps the current
+stance and needs no saved slot. All ten settings, row resets, Reset all,
+Save profile and Reload remain available. Edit freely, then use Save Preset
+to overwrite a slot explicitly. Recall a preset or press its bound key to
+apply it immediately. Reapplying the same slot discards unsaved changes.
+Static disables automatic transitions without losing the Airfit preferences.
+
+The optional per-vehicle field `static_slot` stores 0 for manual Static or
+1/2/3 for the preset to load once on spawn. If the slot is missing, Static
+uses the base profile. An absent field means Airfit. Delete profile removes
+the mode and all slots. Switch back to Airfit before downgrading.
 
 Airfit and mouse UI clicks were validated in game by the maintainer. CPU suites
 and the official Luau integration fixture pass. The final Ctrl/F6 camera fix

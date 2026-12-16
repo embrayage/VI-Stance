@@ -174,14 +174,25 @@ local actions = {
     {label = "Reset all", command = "reset"},
     {label = "Delete profile", command = "erase"},
 }
-local airActions = {
+local staticActions = {
     "air_apply_1", "air_save_1", "air_bind_1", "air_unbind_1",
     "air_apply_2", "air_save_2", "air_bind_2", "air_unbind_2",
     "air_apply_3", "air_save_3", "air_bind_3", "air_unbind_3",
+    "air_mode_airfit", "air_mode_static",
+}
+local airfitActions = table.clone(staticActions)
+for _, command in ipairs({
     "air_auto", "air_moving", "air_stopped", "air_parked", "air_order_front", "air_order_rear", "air_order_all",
     "air_faster", "air_slower",
-}
+}) do
+    table.insert(airfitActions,command)
+end
+local airActions = airfitActions
 local selectable = #rows + #actions + #airActions
+local function moveSelection(step)
+    selected = (selected - 1 + step) % selectable + 1
+    confirmDelete = false
+end
 
 local function textAt(bytes, offset, length)
     return (string.gsub(buffer.readstring(bytes, offset, length), "%z.*", ""))
@@ -204,6 +215,7 @@ local function snapshot()
         old[4], old[5], old[6], buffer.readi32(bytes, 232), buffer.readi32(bytes, 236)}
     local airFlags = buffer.readu32(bytes, 256)
     local air = {automatic = bit32.band(airFlags, 1) ~= 0,
+        staticSlot = buffer.readi32(bytes, 440), rigid = bit32.band(airFlags, 16) ~= 0,
         transition = bit32.band(airFlags, 4) ~= 0, manual = bit32.band(airFlags, 8) ~= 0,
         order = buffer.readi32(bytes, 260),
         duration = buffer.readi32(bytes, 264), moving = buffer.readi32(bytes, 268), stopped = buffer.readi32(bytes, 272),
@@ -322,6 +334,13 @@ vise.on_tick(function(dt)
     if latest then
         if latest.generation ~= state.generation then confirmDelete = false end
         state = latest
+        local modeActions = if latest.air.rigid then staticActions else airfitActions
+        if airActions ~= modeActions then
+            airActions = modeActions
+            selectable = #rows + #actions + #airActions
+            if selected > selectable then selected = selectable end
+            confirmDelete = false
+        end
         nextId = math.max(nextId, state.ack)
         local remaining = {}
         for _, request in ipairs(pending) do
@@ -348,8 +367,8 @@ vise.on_tick(function(dt)
             visible = false
             confirmDelete = false
         elseif not state.air or state.air.capture == 0 then
-            if repeatInput("UP", "DPAD_UP") then selected = (selected + selectable - 2) % selectable + 1 confirmDelete = false end
-            if repeatInput("DOWN", "DPAD_DOWN") then selected = selected % selectable + 1 confirmDelete = false end
+            if repeatInput("UP", "DPAD_UP") then moveSelection(-1) end
+            if repeatInput("DOWN", "DPAD_DOWN") then moveSelection(1) end
             if selected <= #rows then
                 if repeatInput("LEFT", "DPAD_LEFT") then enqueue(rows[selected].key .. "_down") end
                 if repeatInput("RIGHT", "DPAD_RIGHT") then enqueue(rows[selected].key .. "_up") end
@@ -412,21 +431,33 @@ local function airButton(label, command)
     if airSelected(command) then label = "> " .. label end
     if panel.button(label .. "##" .. command) then enqueue(command) end
 end
-local function drawAirfit()
+local function drawPresets()
     local air = state.air
     if not air then return end
     panel.separator()
-    panel.text("AIRFIT - height / camber / track (front + rear)")
+    panel.text("PRESETS")
     for i = 1, 3 do
         local saved = bit32.band(air.mask, bit32.lshift(1, i - 1)) ~= 0
         local values = air.presets[i]
-        panel.text("Preset " .. i .. (air.active == i and " [selected]" or "") .. (saved and string.format(" - height F %d / R %d mm",values[1],values[4]) or " - empty"))
+        panel.text("Preset " .. i .. (air.active == i and " [selected]" or "") .. (saved and string.format("   F %d mm / R %d mm",values[1],values[4]) or " - empty"))
         airButton("Apply " .. i, "air_apply_" .. i); panel.same_line()
         airButton("Save Preset " .. i, "air_save_" .. i); panel.same_line()
         airButton("Bind: " .. bindName(air.binds[i]), "air_bind_" .. i); panel.same_line()
         airButton("Clear bind", "air_unbind_" .. i)
     end
     if air.capture > 0 then panel.text("Preset " .. air.capture .. ": press a key; Ctrl/Shift/Alt allowed. Escape cancels.") end
+end
+local function drawSuspensionMode()
+    local air = state.air
+    if not air then return end
+    panel.separator()
+    panel.text("SUSPENSION MODE"); panel.same_line()
+    airButton((air.rigid and "[ ] " or "[x] ") .. "Airfit", "air_mode_airfit"); panel.same_line()
+    airButton((air.rigid and "[x] " or "[ ] ") .. "Static", "air_mode_static")
+    if air.rigid then
+        panel.text("Rigid suspension. Presets and adjustments remain available.")
+        return
+    end
     local _, autoChanged = panel.checkbox((airSelected("air_auto") and "> " or "") .. "Automatic stop / moving / parked##air_auto", air.automatic)
     if autoChanged then enqueue("air_auto") end
     airButton("Moving: Preset " .. air.moving, "air_moving"); panel.same_line()
@@ -451,11 +482,12 @@ vise.ui.on_hud(function()
     panel.push_color("border", 0.14, 0.64, 0.83, 0.9)
     panel.push_color("button", 0.08, 0.19, 0.27, 1)
     panel.push_color("button_hover", 0.12, 0.42, 0.58, 1)
-    panel.window("VI-Stance 0.8.3-alpha.1", function()
+    panel.window("VI-Stance 0.8.4-alpha.1", function()
         if not state.online then panel.text("VI-Stance is not ready.")
         elseif not state.selected then panel.text("Enter a supported four-wheel car.")
         else
             panel.text("Vehicle: " .. state.plate)
+            if state.air and state.air.rigid then panel.same_line() panel.text(state.air.staticSlot > 0 and "STATIC / Preset " .. state.air.staticSlot or "STATIC") end
             panel.text(state.applied and "Settings applied" or "Waiting for vehicle geometry...")
         end
         if state.online then
@@ -488,7 +520,8 @@ vise.ui.on_hud(function()
             if panel.button(label .. "##action" .. tostring(i)) then action(i) end
             if i < #actions then panel.same_line() end
         end
-        drawAirfit()
+        drawPresets()
+        drawSuspensionMode()
         if localMessage ~= "" then panel.text(localMessage)
         elseif pendingEdits() then panel.text("Applying changes...")
         elseif state.feedback ~= "" then panel.text(state.feedback) end

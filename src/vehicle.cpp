@@ -21,6 +21,7 @@ constexpr std::uintptr_t plate_text_rva = 0x012941f0;
 constexpr std::uintptr_t c32_rva = 0x0515d910;
 constexpr std::uintptr_t wheel_rva = 0x0552acc0;
 constexpr std::uintptr_t height_set_rva = 0x024f1dd0;
+constexpr std::uintptr_t reset_travel_rva = 0x001a7430;
 constexpr std::uintptr_t visual_height_rva = 0x053d5cf0;
 
 bool read_bytes(std::uintptr_t address, void* out, std::size_t count) noexcept {
@@ -280,6 +281,69 @@ bool bind_geometry(const VehicleObservation& observation,GeometryBinding& out,st
         return true;
     } catch(...) {out={};return false;}
 }
+namespace {
+// Travel is measured from the extended wheel, not from zero at ride height.
+// Leave the native neutral compression (+3c) alone. The bump stop (+30)
+// must be relative to that center, including after a preset/height change.
+constexpr float static_clearance=0.00005f;
+bool travel_backend_verified(std::uintptr_t base) noexcept {
+    constexpr unsigned char reset[]={0xc5,0xf8,0x57,0xc0,0x84,0xd2,0x75,0x05,0xc5,0xfa,0x10,0x41,0x3c,0xc4,0xe2,0x79,0x18,0xc0,0xc5,0xf8,0x29,0x41,0x60,0xc3};
+    constexpr unsigned char rebuild[]={0xc5,0xfa,0x11,0x46,0x30,0xc5,0xc8,0x57,0xc9};
+    constexpr unsigned char center[]={0xc5,0xfa,0x11,0x46,0x3c,0x80,0x8e,0x94,0x00,0x00,0x00,0x01};
+    const auto matches=[base](std::uintptr_t rva,const auto& expected){
+        unsigned char actual[sizeof(expected)]{};
+        return read_bytes(base+rva,actual,sizeof(actual)) && !std::memcmp(actual,expected,sizeof(actual));
+    };
+    return matches(reset_travel_rva,reset) && matches(0x05211b09,rebuild) && matches(0x05211b29,center);
+}
+bool reset_travel(ResetTravel reset,std::uintptr_t runtime) noexcept {
+    __try {reset(runtime,false);return true;}
+    __except(EXCEPTION_EXECUTE_HANDLER){return false;}
+}
+}
+bool sync_static_travel(GeometryBinding& b,ResetTravel reset,std::string& error) noexcept {
+    if(!b.bound || !reset || b.vehicle.wheel_count!=4){error="Static requires four bound wheels";return false;}
+    std::array<float,4> lengths{},limits{};
+    std::array<bool,4> update{};
+    for(unsigned i=0;i<4;++i){
+        const auto& w=b.wheels[i];std::uintptr_t owner{},runtime{},info{};float center{};
+        if(!w.wheel || !w.runtime || (w.runtime&15) || !read(w.wheel+0x1180,runtime) || runtime!=w.runtime ||
+           !read(runtime,owner) || owner!=b.vehicle.address || !read(runtime+8,info) || info!=w.info ||
+           !read(runtime+0x30,lengths[i]) || !read(runtime+0x3c,center)){
+            error="Static suspension ownership changed";return false;
+        }
+        if(!std::isfinite(lengths[i]) || lengths[i]<=0 || lengths[i]>2.0f ||
+           !std::isfinite(center) || center<0 || center>lengths[i]+0.0001f){
+            error="Unexpected suspension limits";return false;
+        }
+        if(!b.rigid){update[i]=w.travel_locked;continue;}
+        limits[i]=std::min(lengths[i],center+static_clearance);
+        std::array<float,4> history{};
+        if(!read(runtime+0x60,history)){error="Suspension travel unavailable";return false;}
+        // Rebound is still possible on unloaded wheels. Re-seat the native
+        // history only if outside the tolerance, never on a settled wheel.
+        update[i]=!w.travel_locked || lengths[i]!=limits[i];
+        for(float compression:history){
+            if(!std::isfinite(compression)){error="Invalid suspension travel";return false;}
+            if(std::abs(compression-center)>static_clearance+1e-7f)update[i]=true;
+        }
+    }
+    for(unsigned i=0;i<4;++i){
+        auto& w=b.wheels[i];
+        if(update[i]){
+            if((b.rigid && lengths[i]!=limits[i] && !set_scalar(w.runtime+0x30,limits[i])) ||
+               !reset_travel(reset,w.runtime)){
+                if(b.rigid)for(unsigned j=0;j<=i;++j)if(update[j]){
+                    const auto rt=b.wheels[j].runtime;
+                    set_scalar(rt+0x30,lengths[j]);reset_travel(reset,rt);
+                }
+                error="Static suspension update failed";return false;
+            }
+        }
+    }
+    for(auto& w:b.wheels)w.travel_locked=b.rigid;
+    return true;
+}
 static bool apply_geometry_frame(GeometryBinding& binding,Profile adjustment,const Stance* smooth,const std::array<int,2>* reference,bool continuous,std::string& error) noexcept {
     try {
         validate_profile(adjustment);
@@ -301,6 +365,8 @@ static bool apply_geometry_frame(GeometryBinding& binding,Profile adjustment,con
             for(unsigned i=0;i<2;++i)binding.wheels[i].dimensions=bike_states[i];
             return bike_ok;
         }
+        const bool travel_control=binding.rigid || std::any_of(binding.wheels.begin(),binding.wheels.end(),[](const auto& w){return w.travel_locked;});
+        if(travel_control && !travel_backend_verified(base)){error="Static suspension layout not supported";return false;}
         std::array<float,4> target_x{},target_height{},target_shift{},current_height{};
         std::array<WheelBasis,4> target_basis{},current_basis{};
         for(unsigned i=0;i<4;++i) {
@@ -360,7 +426,8 @@ static bool apply_geometry_frame(GeometryBinding& binding,Profile adjustment,con
                 if(!continuous)w.dimensions.contact_pending=true;
                 if(!dirty_rig(w.wheel)) {error="Wheel rig refresh failed";return false;}
             }
-            if(binding.refresh_height || std::abs(current_height[i]-target_height[i])>0.0000001f) {
+            // Rebuild the native range on unlock even if both modes use the same height.
+            if(binding.refresh_height || (!binding.rigid && w.travel_locked) || std::abs(current_height[i]-target_height[i])>0.0000001f) {
                 if(!set_height(base,w.wheel,w.runtime,target_height[i])) {
                     float actual{};
                     if(read(w.runtime+0x48,actual) && std::isfinite(actual)) w.applied_height=actual;
@@ -370,6 +437,7 @@ static bool apply_geometry_frame(GeometryBinding& binding,Profile adjustment,con
             }
         }
         binding.refresh_height=false;
+        if(travel_control && !sync_static_travel(binding,reinterpret_cast<ResetTravel>(base+reset_travel_rva),error))return false;
         if(continuous)return true; // Native continuous rig/height updates; no spring reset per frame.
         // Refresh contacts only after physical support, track and suspension
         // changes, so the native cache observes the complete combined target.
@@ -383,13 +451,14 @@ static bool apply_geometry_frame(GeometryBinding& binding,Profile adjustment,con
 bool apply_geometry(GeometryBinding& b,Profile p,std::string& error) noexcept {return apply_geometry_frame(b,p,nullptr,nullptr,false,error);}
 bool apply_airfit_geometry(GeometryBinding& b,Profile p,const Stance& s,std::string& error) noexcept {return apply_geometry_frame(b,p,&s,nullptr,true,error);}
 bool apply_controlled_airfit_geometry(GeometryBinding& b,Profile p,const Stance& s,const std::array<int,2>& reference,bool maintain,std::string& error) noexcept {return apply_geometry_frame(b,p,&s,&reference,!maintain,error);}
-bool read_suspension_sample(const GeometryBinding& binding,SuspensionSample& out) noexcept {
+bool read_suspension_sample(const GeometryBinding& binding,SuspensionSample& out,std::array<float,4>& centers) noexcept {
     if(!binding.bound || binding.vehicle.wheel_count!=4)return false;
     for(unsigned i=0;i<4;++i){
         const auto& w=binding.wheels[i];
         std::uintptr_t owner{},runtime{};
         if(!w.wheel || !w.runtime || !read(w.wheel+0x1180,runtime) || runtime!=w.runtime ||
-           !read(runtime,owner) || owner!=binding.vehicle.address || !read(runtime+0x60,out[i]))return false;
+           !read(runtime,owner) || owner!=binding.vehicle.address || !read(runtime+0x60,out[i]) ||
+           !read(runtime+0x3c,centers[i]) || !std::isfinite(centers[i]) || centers[i]<0 || centers[i]>2)return false;
         for(float v:out[i])if(!std::isfinite(v) || std::abs(v)>2.0f)return false;
     }
     return true;
@@ -410,6 +479,7 @@ bool reconcile_wheel(const WheelBinding& old,WheelBinding& now) noexcept {
         return true;
     };
     const bool same_runtime=old.runtime==now.runtime && old.info==now.info;
+    now.travel_locked=same_runtime && old.travel_locked;
     const bool same_root=old.root_x==now.root_x;
     const float current_height=now.original_height;
     const bool known_height=close_scalar(current_height,old.original_height) || close_scalar(current_height,old.applied_height);
@@ -445,6 +515,7 @@ bool recover_geometry(GeometryBinding& binding,const VehicleObservation& now,std
     }catch(...) {return false;}
 }
 bool restore_geometry(GeometryBinding& binding,std::string& error) noexcept {
+    binding.rigid=false;
     return !binding.bound || apply_geometry(binding,{},error);
 }
 void write_observation(const std::filesystem::path& directory, const VehicleObservation& o) {

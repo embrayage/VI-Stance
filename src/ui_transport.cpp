@@ -122,7 +122,7 @@ void UiTransport::publish(const UiState& state) noexcept {
     put(232,static_cast<std::int32_t>(state.values.rear_wheel_diameter_percent));
     put(236,static_cast<std::int32_t>(state.values.rear_wheel_width_percent));
     for(unsigned i=0;i<4;++i)put(240+i*4,state.visual_stats[i]);
-    put(256,std::uint32_t{(state.air.automatic?1u:0u)|(state.air_transition?4u:0u)|(state.air_manual?8u:0u)});
+    put(256,std::uint32_t{(state.air.automatic && !state.air.is_static()?1u:0u)|(state.air_transition?4u:0u)|(state.air_manual?8u:0u)|(state.air.is_static()?16u:0u)});
     put(260,int(state.air.order));put(264,state.air.duration_ms);put(268,state.air.moving+1);put(272,state.air.stopped+1);
     put(276,state.air_selected);unsigned mask{};for(unsigned i=0;i<3;++i)if(state.air.presets[i].saved)mask|=1u<<i;
     put(280,mask);put(284,state.air_capture);put(288,state.air_progress);put(292,state.air_speed);
@@ -133,6 +133,7 @@ void UiTransport::publish(const UiState& state) noexcept {
     put(412,state.pointer.press);put(416,state.pointer.release);put(420,state.pointer.press_x);put(424,state.pointer.press_y);
     put(428,state.pointer.wheel);
     put(432,state.air.parked+1);put(436,state.air_motion);
+    put(440,state.air.static_slot>=0?state.air.static_slot+1:0);
     snapshot.revision.fetch_add(1,std::memory_order_release);
 }
 std::vector<UiRequest> UiTransport::poll(){

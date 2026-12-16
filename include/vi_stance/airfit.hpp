@@ -12,6 +12,10 @@ struct AirConfig {
     std::array<int,2> native_reference_mm{};
     int moving=1,stopped=0,parked=-1,duration_ms=2000; // parked -1: disabled
     AirOrder order=AirOrder::AllFour;
+    // Static can also use the current setup without a saved slot.
+    static constexpr int airfit_mode=-2, static_manual=-1;
+    int static_slot=airfit_mode;
+    bool is_static() const noexcept {return static_slot!=airfit_mode;}
 };
 struct AirBinding {int key{},modifiers{};bool operator==(const AirBinding&) const=default;};
 using AirBindings=std::array<AirBinding,3>; // modifiers: Ctrl1 Shift2 Alt4

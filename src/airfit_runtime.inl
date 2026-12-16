@@ -1,14 +1,23 @@
 // Included inside plugin.cpp's anonymous namespace; all vehicle writes stay on
 // script ticks. No game inputs or geometry calls from render callbacks.
-void ensure_airfit(AirVehicle& air,const Profile& profile,const VehicleIdentity& identity) {
-    if(air.loaded)return;
-    if(g.air_store)air.config=g.air_store->load(identity);
-    air.transition.reset(stance_of(profile));air.loaded=true;
+void load_static_stance(AirVehicle& air,Profile& profile) {
+    if(air.config.static_slot<0)return;
+    air.selected=air.config.static_slot;
+    profile=with_stance(profile,air.config.presets[air.selected].values);
+    air.transition.reset(stance_of(profile));
+}
+void ensure_airfit(AirVehicle& air,Profile& profile,const VehicleIdentity& identity) {
+    if(!air.loaded){
+        if(g.air_store)air.config=g.air_store->load(identity);
+        load_static_stance(air,profile);
+        air.transition.reset(stance_of(profile));air.loaded=true;
+    }
 }
 Stance current_air_stance() {return g.air.transition.active()?g.air.transition.current():stance_of(g.pending);}
 Profile current_air_profile() {return with_stance(g.pending,current_air_stance());}
 bool air_height_owned(const AirVehicle& air) {
-    return air.loaded && air.config.reference_set && std::any_of(air.config.presets.begin(),air.config.presets.end(),[](const auto& preset){return preset.saved;});
+    return air.loaded && air.config.reference_set && (air.config.is_static() ||
+        std::any_of(air.config.presets.begin(),air.config.presets.end(),[](const auto& preset){return preset.saved;}));
 }
 void ensure_air_reference(AirVehicle& air,const GeometryBinding& geometry) {
     if(air.config.reference_set)return;std::string error;std::array<int,2> reference{};
@@ -16,6 +25,7 @@ void ensure_air_reference(AirVehicle& air,const GeometryBinding& geometry) {
     air.config.native_reference_mm=reference;air.config.reference_set=true;
 }
 bool apply_air_frame(const AirVehicle& air,GeometryBinding& geometry,Profile profile,const Stance& frame,bool maintain,std::string& error) {
+    geometry.rigid=air.config.is_static() && geometry.vehicle.wheel_count==4;
     if(air_height_owned(air))return apply_controlled_airfit_geometry(geometry,profile,frame,air.config.native_reference_mm,maintain,error);
     return maintain?apply_geometry(geometry,profile,error):apply_airfit_geometry(geometry,profile,frame,error);
 }
@@ -46,17 +56,74 @@ bool air_command(const std::string& command) {
     }
     if(!g.identity || !g.profile_loaded)throw std::runtime_error("Enter a supported vehicle first");
     ensure_airfit(g.air,g.pending,*g.identity);
+    const bool static_apply=g.air.config.is_static() && command.starts_with("air_apply_");
+    if(command=="air_mode_airfit" || command=="air_mode_static" || command.starts_with("air_static_") || static_apply){
+        auto next=g.air.config;
+        const bool rigid=command!="air_mode_airfit";
+        const bool recall=command.starts_with("air_static_") || static_apply;
+        if(!recall && rigid==next.is_static())return true;
+        if(rigid){
+            if(g.observation.wheel_count!=4)throw std::runtime_error("Static requires a four-wheel car.");
+            if(!g.geometry.bound || !g.geometry_applied)throw std::runtime_error("Wait for vehicle geometry before enabling Static.");
+            if(!next.reference_set){
+                std::string error;
+                if(!capture_airfit_reference(g.geometry,next.native_reference_mm,error))throw std::runtime_error(error);
+                next.reference_set=true;
+            }
+        }
+        // Switching the suspension type keeps the live stance, including
+        // unsaved edits. Only an explicit recall replaces those six values.
+        auto target=current_air_profile();
+        int slot=AirConfig::airfit_mode;
+        if(recall){
+            if(command=="air_static_1" || command=="air_apply_1")slot=0;
+            else if(command=="air_static_2" || command=="air_apply_2")slot=1;
+            else if(command=="air_static_3" || command=="air_apply_3")slot=2;
+            else return false;
+            if(!next.presets[slot].saved)throw std::runtime_error("Save this Airfit preset first");
+            target=with_stance(target,next.presets[slot].values);
+        }else if(rigid){
+            slot=AirConfig::static_manual;
+            if(g.air.selected>=0 && g.air.selected<3 && next.presets[g.air.selected].saved &&
+               next.presets[g.air.selected].values==stance_of(target))slot=g.air.selected;
+        }
+        next.static_slot=slot;
+        validate_airfit(next);
+        const auto previous=g.air;
+        const auto profile=g.pending;
+        g.air.config=next;g.pending=target;
+        g.air.transition.reset(stance_of(target));
+        g.air.automatic.reset();g.air.physics_settle_remaining=0.5;
+        g.air.selected=rigid?slot:-1;
+        try {
+            apply_pending();
+            if(g.air_store && slot!=previous.config.static_slot)g.air_store->save_settings(*g.identity,next);
+        }catch(...){
+            g.air=previous;g.pending=profile;
+            try{apply_pending();}catch(const std::exception& e){log(VISE_LOG_WARN,e.what());}
+            throw;
+        }
+        g.discovery_dirty=true;g.air_capture=-1;
+        g.feedback=!rigid?"Airfit enabled.":slot<0?"Static enabled.":"Static: preset "+std::to_string(slot+1)+" applied.";
+        log(VISE_LOG_INFO,"VI-Stance "+g.feedback+" plate "+g.identity->plate);
+        return true;
+    }
     for(int i=0;i<3;++i){const auto suffix=std::to_string(i+1);
         if(command=="air_save_"+suffix){
             if(!g.geometry_applied)throw std::runtime_error("Geometry not applied; preset was not saved");
             ensure_air_reference(g.air,g.geometry);
             const auto s=stance_of(with_stance({},current_air_stance()));
-            if(g.air_store){g.air_store->save_settings(*g.identity,g.air.config);g.air_store->save_preset(*g.identity,i,s);}
+            auto saved=g.air.config;saved.presets[i]={true,s};
+            if(saved.is_static())saved.static_slot=i;
+            if(g.air_store){g.air_store->save_preset(*g.identity,i,s);g.air_store->save_settings(*g.identity,saved);}
+            g.air.config=saved;
+            if(saved.is_static())g.air.selected=i;
             g.discovery_dirty=true;
-            g.air.config.presets[i]={true,s};g.feedback="Airfit preset "+suffix+" saved.";return true;
+            g.feedback=(saved.is_static()?"Static preset ":"Airfit preset ")+suffix+" saved.";return true;
         }
         if(command=="air_apply_"+suffix){ensure_air_reference(g.air,g.geometry);start_air_preset(g.air,g.pending,g.observation,i,true);g.feedback="Moving to Airfit preset "+suffix+".";return true;}
     }
+    if(g.air.config.is_static()){g.feedback="Automatic transitions require Airfit.";return true;}
     auto next=g.air.config;bool reset_auto=false;
     if(command=="air_auto"){
         next.automatic=!next.automatic;
@@ -96,10 +163,10 @@ void poll_air_keys() {
 }
 void tick_air_vehicle(AirVehicle& air,GeometryBinding& geometry,Profile& profile,const VehicleObservation& observation,bool& applied,double dt,bool selected) {
     if(!air.loaded || !geometry.bound)return;
-    if(!air.config.reference_set && std::any_of(air.config.presets.begin(),air.config.presets.end(),[](const auto& p){return p.saved;})){
+    if(!air.config.reference_set && (air.config.is_static() || std::any_of(air.config.presets.begin(),air.config.presets.end(),[](const auto& p){return p.saved;}))){
         try{ensure_air_reference(air,geometry);}catch(const std::exception& e){if(selected)g.feedback=e.what();return;}}
     const vise::game::NativeInvoker inv(g.host);
-    if(air.config.automatic && applied){
+    if(!air.config.is_static() && air.config.automatic && applied){
         const auto speed=inv.try_call<float>(vise::natives::ENTITY::GET_ENTITY_SPEED,observation.handle);
         const auto engine=air.config.parked>=0?inv.try_call<bool>(vise::natives::VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING,observation.handle):std::optional<bool>{true};
         if(speed && std::isfinite(*speed) && *speed>=0)air.speed=*speed;
@@ -113,7 +180,7 @@ void tick_air_vehicle(AirVehicle& air,GeometryBinding& geometry,Profile& profile
     }
     const bool was_active=air.transition.active();
     const bool settling=air.physics_settle_remaining>0;
-    if(!was_active && !air_height_owned(air) && !settling)return;
+    if(!was_active && !air_height_owned(air) && !settling && !air.config.is_static())return;
     auto candidate=air.transition;if(was_active && !candidate.advance(dt))return;
     const auto frame=was_active?candidate.current():stance_of(profile);
     std::string error;bool success=apply_air_frame(air,geometry,profile,frame,false,error);
