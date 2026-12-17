@@ -85,8 +85,7 @@ struct State {
     SavedVehicleIndex saved_index;double discovery_elapsed{};
     bool discovery_dirty=true,discovery_error{};
 } g;
-void ensure_airfit(AirVehicle&,Profile&,const VehicleIdentity&);
-void load_static_stance(AirVehicle&,Profile&);
+void ensure_airfit(AirVehicle&,Profile&,const VehicleIdentity&,unsigned);
 bool air_command(const std::string&);
 void poll_air_keys();
 void tick_airfit(double);
@@ -152,6 +151,7 @@ constexpr std::array<const char*,static_cast<std::size_t>(Command::Count)> comma
 void publish_ui(bool online=true) noexcept {
     try {
         UiState state;state.online=online;state.selected=g.identity.has_value();
+        state.wheel_count=g.observation.wheel_count;
         state.pointer=g.input.pointer();
         state.loaded=g.profile_loaded;state.applied=g.geometry_applied;
         state.input_locked=g.input.installed() && g.input.active(GetTickCount64());
@@ -209,6 +209,10 @@ void status() {
      <<" front_diameter_percent="<<g.pending.front_wheel_diameter_percent<<" rear_diameter_percent="<<g.pending.rear_wheel_diameter_percent
      <<" front_wheel_width_percent="<<g.pending.front_wheel_width_percent<<" rear_wheel_width_percent="<<g.pending.rear_wheel_width_percent
      <<" geometry_applied="<<g.geometry_applied;
+    if(g.observation.wheel_count==2){
+        s<<" bike_front_suspension="<<(g.geometry.wheels[0].runtime!=0)
+         <<" bike_rear_suspension="<<(g.geometry.wheels[1].runtime!=0);
+    }
     const auto visual=wheel_visual_stats();
     s<<" dimension_checks="<<visual.calls<<" mesh_controllers="<<visual.matched
      <<" dimension_writes="<<visual.commands<<" native_mesh_refreshes="<<visual.scaled<<" dimension_invalid="<<visual.invalid
@@ -418,7 +422,7 @@ void maintain_retained(double elapsed) {
             }catch(const std::exception& e){error=e.what();}
         }
         if(!it->profile_loaded) {++it;continue;}
-        try{ensure_airfit(it->air,it->pending,{now.model,now.plate});}catch(const std::exception& e){if(!it->warned)log(VISE_LOG_WARN,e.what());}
+        try{ensure_airfit(it->air,it->pending,{now.model,now.plate},now.wheel_count);}catch(const std::exception& e){if(!it->warned)log(VISE_LOG_WARN,e.what());}
         // A newly streamed parked car may not initialize its wheel runtimes
         // until physics is activated. Request it once per observed component;
         // all actual tuning still waits for the full owned binding validation.
@@ -505,7 +509,7 @@ bool refresh_vehicle() {
             std::string error;
             if(!bind_geometry(g.observation,g.geometry,error)) log(VISE_LOG_WARN,"VI-Stance geometry unavailable: "+error);
         }
-        if(g.profile_loaded)try{ensure_airfit(g.air,g.pending,identity);}catch(const std::exception& e){log(VISE_LOG_WARN,e.what());}
+        if(g.profile_loaded)try{ensure_airfit(g.air,g.pending,identity,now.wheel_count);}catch(const std::exception& e){log(VISE_LOG_WARN,e.what());}
         try {apply_pending();}catch(const std::exception& e){log(VISE_LOG_WARN,e.what());}
         g.feedback=g.geometry_applied?"Settings applied.":"Waiting for vehicle geometry...";
         status();
@@ -515,7 +519,21 @@ bool refresh_vehicle() {
         try {if(const auto saved=g.store->load(identity)) g.pending=*saved;g.profile_loaded=true;}
         catch(const std::exception&) {} // Retry without discarding prepared edits.
     }
-    if(!g.air.loaded && g.profile_loaded){try{ensure_airfit(g.air,g.pending,identity);}catch(const std::exception&) {}}
+    if(!g.air.loaded && g.profile_loaded){try{ensure_airfit(g.air,g.pending,identity,g.observation.wheel_count);}catch(const std::exception&) {}}
+    return true;
+}
+bool prepare_saved_vehicle(RetainedVehicle& entry,const VehicleObservation& now) {
+    const VehicleIdentity identity{now.model,now.plate};
+    if(const auto saved=g.store->load(identity))entry.pending=*saved;
+    else {
+        if(!g.air_store || !g.saved_index.keys.contains(profile_key(identity)))return false;
+        ensure_airfit(entry.air,entry.pending,identity,now.wheel_count);
+        const auto& config=entry.air.config;
+        if(!config.is_static() && (!config.automatic ||
+            std::none_of(config.presets.begin(),config.presets.end(),[](const auto& p){return p.saved;})))return false;
+    }
+    if(now.wheel_count==4)entry.parking.arm();
+    entry.observation=now;
     return true;
 }
 void discover_last_vehicle() {
@@ -527,11 +545,8 @@ void discover_last_vehicle() {
     for(const auto& entry:g.retained) if(same_instance(now,entry.observation)) return;
     // No model-wide fallback and no unsolicited tuning of unsaved NPC cars.
     try {
-        if(const auto saved=g.store->load({now.model,now.plate})) {
-            RetainedVehicle entry{};entry.observation=now;entry.pending=*saved;
-            if(now.wheel_count==4)entry.parking.arm();
-            g.retained.push_back(std::move(entry));
-        }
+        RetainedVehicle entry{};
+        if(prepare_saved_vehicle(entry,now))g.retained.push_back(std::move(entry));
     }catch(const std::exception&) {} // Transitions/I/O failure: retry next poll.
 }
 void discover_nearby_saved_vehicles(){
@@ -563,17 +578,9 @@ void discover_nearby_saved_vehicles(){
             VehicleObservation now;
             // BIKE is model-wide; never auto-tune unrelated nearby NPC bikes.
             if(!observe_vehicle(handle,now) || now.wheel_count!=4 || now.model!=*model || !g.saved_index.keys.contains(profile_key({now.model,now.plate})))continue;
-            const auto saved=g.store->load({now.model,now.plate});RetainedVehicle entry{};
-            if(saved)entry.pending=*saved;
-            else {
-                if(!g.air_store)continue;
-                entry.air.config=g.air_store->load({now.model,now.plate});
-                if(!entry.air.config.is_static() && (!entry.air.config.automatic || std::none_of(entry.air.config.presets.begin(),entry.air.config.presets.end(),[](const auto& p){return p.saved;})))continue;
-                load_static_stance(entry.air,entry.pending);
-                entry.air.transition.reset(stance_of(entry.pending));entry.air.loaded=true;
-            }
-            entry.parking.arm();
-            entry.observation=std::move(now);g.retained.push_back(std::move(entry));
+            RetainedVehicle entry{};
+            if(!prepare_saved_vehicle(entry,now))continue;
+            g.retained.push_back(std::move(entry));
             log(VISE_LOG_INFO,"VI-Stance discovered nearby saved car: "+profile_key({*model,g.retained.back().observation.plate}));
             }catch(const std::exception& e){
                 had_error=true;if(!g.discovery_error)log(VISE_LOG_WARN,std::string("VI-Stance nearby profile deferred: ")+e.what());g.discovery_error=true;
@@ -585,6 +592,16 @@ void discover_nearby_saved_vehicles(){
 #include "airfit_runtime.inl"
 void execute(Command cmd) {
     if (!g.identity) return;
+    if(g.observation.wheel_count==2){
+        switch(cmd){
+        case Command::FrontWidthUp:case Command::FrontWidthDown:case Command::FrontWidthReset:
+        case Command::RearWidthUp:case Command::RearWidthDown:case Command::RearWidthReset:
+        case Command::FrontCamberUp:case Command::FrontCamberDown:case Command::FrontCamberReset:
+        case Command::RearCamberUp:case Command::RearCamberDown:case Command::RearCamberReset:
+            g.feedback="Camber and track are not available on bikes.";return;
+        default:break;
+        }
+    }
     if(cmd==Command::Save || cmd==Command::Erase)g.discovery_dirty=true;
     if(cmd!=Command::Save && cmd!=Command::Capture && cmd!=Command::Status && !g.air.config.is_static())cancel_air_to_current();
     switch(cmd) {
@@ -628,7 +645,9 @@ void execute(Command cmd) {
             log(VISE_LOG_WARN,"VI-Stance: no saved profile; prepared values retained");
             return;
         }
-        g.pending=*loaded;g.feedback="Profile reloaded.";
+        g.pending=*loaded;
+        if(g.observation.wheel_count==2)bike_height_only(g.pending);
+        g.feedback="Profile reloaded.";
         break;
     }
     case Command::Reset: g.pending={};g.feedback="All ten settings reset.";break;
@@ -711,7 +730,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
         if (const auto rc=api.check();rc!=VISE_OK) return rc;
         if (!api.has_capability("script_tick")) return VISE_ERR_NOT_SUPPORTED;
         if (g.host) return VISE_ERR_ALREADY_REGISTERED;
-        if (const auto rc=vise::fill_info(info,"vi-stance","0.8.4-alpha.1","TeamX");rc!=VISE_OK) return rc;
+        if (const auto rc=vise::fill_info(info,"vi-stance","0.8.5-alpha.1","TeamX");rc!=VISE_OK) return rc;
         g.home=module_home(); g.store=std::make_unique<ProfileStore>(g.home/"profiles");
         g.air_store=std::make_unique<AirfitStore>(g.home/"airlift");
         try{g.air_bindings=g.air_store->load_bindings();}catch(const std::exception& e){log(VISE_LOG_WARN,e.what());}

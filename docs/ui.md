@@ -38,6 +38,8 @@ adds front diameter, front wheel width, rear diameter and rear wheel width at
 The reserved tail at 240/244/248/252 stores diagnostic call,
 output, scaled and invalid counters. These do not expose vehicle pointers.
 The window title identifies the release version.
+Offset 444 reports the wheel count (2 for a bike, 4 for a car, 0 when
+unselected). F6 and the optional phone suppress track and camber on bikes.
 Offset 440 contains the Static slot (0 = Airfit, 1–3 = rigid preset). Static
 suppresses the automatic flag without deleting the user's Airfit preference.
 The extension at 256 stores Airfit flags, order, duration, automatic slot

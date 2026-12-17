@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.8.5-alpha.1 — Motorbike suspension, Airfit and Static
+
+- Adjust front and rear ride height independently on supported motorbikes,
+  alongside wheel diameter and tire width. F6 and the phone hide car-only
+  camber and track controls when a bike is selected.
+- Save and recall three height presets with Airfit, including front-first,
+  rear-first and simultaneous transitions, key bindings and automatic
+  Moving, Stopped and Parked states. Presets leave wheel sizes alone.
+- Add Static for both bike wheels and restore normal travel on return to
+  Airfit. Keep the native neutral position and references separate per wheel.
+- Preserve existing profile formats. Bikes without plate data use BIKE per
+  model. Nearby discovery and the parking velocity fallback remain car-only.
+- Add simulated bike suspension, persistence, F6 and phone regression checks.
+
 ## v0.8.4-alpha.1 — Static suspension and parking wake
 
 - Choose **Airfit** or **Static** per car in F6 or on the phone. Static limits

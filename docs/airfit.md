@@ -1,9 +1,19 @@
-# Airfit and Static — 0.8.4-alpha.1
+# Airfit and Static — 0.8.5-alpha.1
+
+## Motorbikes
+
+On a supported two-wheel vehicle, presets use only front and rear heights.
+All three slots, manual shortcuts, duration, front/rear sequencing, automatic
+engine and speed states and Static are available. Both wheels is the bike
+label for simultaneous motion. Airfit compensates each wheel against its own
+native height reference. Wheel sizes remain part of the base profile.
+Legacy camber and track channels are ignored on bikes. Model-wide BIKE saves
+do not apply to unrelated vehicles discovered in the street.
 
 ## Static
 
 Airfit and Static are mutually exclusive. Enabling Static keeps the current
-stance and needs no saved slot. All ten settings, row resets, Reset all,
+stance and needs no saved slot. All supported settings, row resets, Reset all,
 Save profile and Reload remain available. Edit freely, then use Save Preset
 to overwrite a slot explicitly. Recall a preset or press its bound key to
 apply it immediately. Reapplying the same slot discards unsaved changes.
@@ -21,8 +31,8 @@ alpha release. Transitions are deliberately silent; no audio event is used.
 
 ## Presets
 
-Each model + plate identity can have three saved presets. A preset stores six
-values: front/rear ride height, camber and total track width. Wheel diameter and
+Each model + plate identity can have three saved presets. A preset stores front
+and rear ride height, plus camber and total track width on cars. Wheel diameter and
 wheel thickness remain common to the vehicle and are never interpolated.
 
 Set the stance, then select **Save Preset 1 / 2 / 3**. Saving is explicit and
@@ -34,10 +44,10 @@ remain isolated, including queued UI requests after a vehicle switch.
 ## Smooth transitions
 
 The duration is the TOTAL time, adjustable from 0.25 to 10 seconds, default 2 s.
-Quintic easing gives gradual starts/stops. All six fields interpolate with
+Quintic easing gives gradual starts/stops. All supported fields interpolate with
 fractional precision on game script ticks, not the 0.5-second discovery poll.
 
-- **All four:** both axles move together for the full duration.
+- **All four** (cars) / **Both wheels** (bikes): both ends move together for the full duration.
 - **Front first:** front height/camber/track finish, then rear starts.
 - **Rear first:** rear finishes, then front starts.
 - In sequential mode both phases share the duration equally. If only one axle

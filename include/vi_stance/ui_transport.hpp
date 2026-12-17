@@ -22,6 +22,7 @@ std::vector<UiRequest> parse_ui_requests(std::string_view json);
 struct UiState {
     bool online=true,selected{},loaded{},applied{},input_locked{};
     std::uint64_t generation{},model{};
+    std::uint32_t wheel_count{};
     Profile values{};
     std::string plate,feedback;
     std::array<std::uint32_t,4> visual_stats{};

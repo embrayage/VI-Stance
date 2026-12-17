@@ -329,7 +329,39 @@ int main() {
         check(!g.air.config.is_static() && !g.geometry.rigid && cars[6].value==preset2 && g.air.config.automatic,"Returning to Airfit lost the original automatic settings");
         g.air_queue.push_back(g.selection.stamp(std::string("air_apply_2")));make_car(7,111,"AIROTHER");occupied=7;on_tick(nullptr,.05);
         check(g.air.selected==-1 && g.feedback.find("ignored")!=std::string::npos,"Stale Airfit action affected another vehicle");
-        g.air_store->erase({999,"AIR TEST"});g.air_store.reset();
+        g.air_store->erase({999,"AIR TEST"});
+        make_car(8,808,"BIKE");auto& bike=cars[8];bike.observation.wheel_count=2;
+        const VehicleIdentity bikeId{808,"BIKE"};
+        g.store->save(bikeId,{0,0,50,45,20,10,110,95,115,125});
+        occupied=8;step();
+        const Profile bikeHigh{0,0,0,0,0,0,110,95,115,125};
+        check(g.pending==bikeHigh,"Legacy bike did not keep wheel sizes or retained car channels");
+        air_command("air_save_1");
+        execute(Command::FrontHeightDown);execute(Command::RearHeightUp);execute(Command::RearHeightUp);
+        const Profile bikeLow{-5,10,0,0,0,0,110,95,115,125};
+        check(bike.value==bikeLow,"Bike height adjustments affected another channel");
+        air_command("air_save_2");air_command("air_order_rear");air_command("air_apply_1");
+        execute(Command::RearCamberUp);execute(Command::FrontWidthDown);
+        for(int i=0;i<20;++i)on_tick(nullptr,.05);
+        check(bike.value.front_height_mm==-5 && bike.value.rear_height_mm==0 && g.air.transition.active(),"Bike rear-first sequence or car command guard failed");
+        for(int i=0;i<22;++i)on_tick(nullptr,.05);
+        check(bike.value==bikeHigh,"Bike Airfit endpoint changed wheel dimensions");
+        air_command("air_parked");air_command("air_parked");air_command("air_auto");
+        bike.engine_running=false;occupied=0;step();
+        for(int i=0;i<55;++i)on_tick(nullptr,.05);
+        check(bike.value==bikeLow,"Bike did not reach Parked after exit");
+        occupied=8;step();air_command("air_mode_static");air_command("air_apply_1");
+        check(g.geometry.rigid && bike.value==bikeHigh && g.air_store->load(bikeId).static_slot==0,"Bike Static recall failed");
+        occupied=0;step();bike.observation.address+=1000;bike.observation.component+=1000;step();
+        occupied=8;step();check(g.geometry.rigid && bike.value==bikeHigh,"Bike Static did not survive re-creation");
+        air_command("air_apply_2");g.store->erase(bikeId);occupied=0;last_vehicle=0;step();
+        bike.observation.address+=1000;bike.observation.component+=1000;bike.value={};
+        last_vehicle=8;g.discovery_dirty=true;step();step();
+        check(!g.identity && bike.value.front_height_mm==-5 && bike.value.rear_height_mm==10 &&
+              bike.value.front_wheel_diameter_percent==100,"Last bike lost Static preset without a base profile");
+        occupied=8;last_vehicle=0;step();
+        air_command("air_mode_airfit");check(!g.geometry.rigid,"Bike suspension not released");
+        execute(Command::Erase);g.air_store.reset();
         // A programmed suspension target is not the physical body's pose.
         // Let the solver sleep between the two axle phases: no driver nudge
         // is supplied, so the real frame updater must reactivate physics.

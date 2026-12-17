@@ -8,7 +8,9 @@ struct alignas(16) Runtime {
     std::uintptr_t owner,info;
     std::byte padding[0x20]{};
     float stroke=.26f,unused{},extra{},center=.20f;
-    std::byte middle[0x20]{};
+    std::byte before_height[8]{};
+    float primary{},secondary{};
+    std::byte after_height[0x10]{};
     std::array<float,4> history{};
 };
 static_assert(offsetof(Runtime,center)==0x3c && offsetof(Runtime,history)==0x60);
@@ -45,6 +47,28 @@ void check_rigid_travel(){
     check(sync_static_travel(b,reset_history,error) && resets==13);
     for(const auto& r:runtimes)check(r.history[0]==.16f && r.stroke==.26f);
     check(sync_static_travel(b,reset_history,error) && resets==13);
+    // The second bike wheel is the rear, not the right front.
+    b.vehicle.wheel_count=2;b.wheels[2]={};b.wheels[3]={};b.rigid=true;
+    runtimes[0].secondary=.013f;runtimes[1].secondary=-.007f;
+    runtimes[0].primary=.015f;runtimes[1].primary=-.025f;
+    b.wheels[0].original_height=.01f;b.wheels[1].original_height=-.02f;
+    std::array<int,2> refs{};
+    check(capture_airfit_reference(b,refs,error) && refs[0]==13 && refs[1]==-7);
+    const Stance stance={-30,55,80,40,90,-120};
+    std::array<float,4> current{},target{};
+    check(suspension_targets(b,stance,nullptr,current,target,error));
+    check(current[0]==.015f && current[1]==-.025f && std::abs(target[0]+.02f)<1e-6f && std::abs(target[1]-.02f)<1e-6f);
+    runtimes[0].secondary=.023f;runtimes[1].secondary=-.037f;
+    check(suspension_targets(b,stance,&refs,current,target,error));
+    check(std::abs(target[0]+.03f)<1e-6f && std::abs(target[1]-.05f)<1e-6f);
+    check(sync_static_travel(b,reset_history,error) && resets==15);
+    check(b.wheels[0].travel_locked && b.wheels[1].travel_locked && !b.wheels[2].travel_locked && !b.wheels[3].travel_locked);
+    check(runtimes[2].stroke==.26f && runtimes[3].stroke==.26f);
+    b.rigid=false;
+    for(auto& r:runtimes){r.stroke=.22f;r.center=.12f;}
+    check(sync_static_travel(b,reset_history,error) && resets==17 && !b.wheels[1].travel_locked);
+    runtimes[1].owner=0;
+    check(!suspension_targets(b,stance,&refs,current,target,error) && !capture_airfit_reference(b,refs,error));
 }
 int main() {
     try {

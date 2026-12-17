@@ -45,7 +45,7 @@ local LANGS: { [string]: { [string]: string } } = {}
 
 LANGS.en = {
     app = "Stance", tagline = "AIR CONTROL",
-    offline = "VI-Stance is not running", no_car = "Get in a four-wheel car", waiting = "Waiting for the car...",
+    offline = "VI-Stance is not running", no_car = "Get in a car or on a bike", waiting = "Waiting for the car...",
     ready = "Ready", moving_pct = "Moving %d%%",
     front = "Front", rear = "Rear", both = "Both", f = "F", r = "R",
     height_f = "Height front", height_r = "Height rear", camber_f = "Camber front", camber_r = "Camber rear",
@@ -55,7 +55,7 @@ LANGS.en = {
     chassis = "Chassis", wheels = "Wheels", auto = "Automatic", profile = "Profile",
     auto_on = "Automatic: on", auto_off = "Automatic: off",
     moving = "Driving: %s", stopped = "Stopped: %s", parked = "Parked: %s", off = "off",
-    order_all = "All four", order_front = "Front first", order_rear = "Rear first",
+    order_both = "Both wheels", order_all = "All four", order_front = "Front first", order_rear = "Rear first",
     duration = "Time", state = "State: %s",
     st_wait = "waiting", st_stopped = "stopped", st_moving = "driving", st_parked = "parked (engine off)",
     manual = "Manual until the next stop or start",
@@ -76,7 +76,7 @@ LANGS.en = {
 
 LANGS.de = {
     app = "Stance", tagline = "AIR CONTROL",
-    offline = "VI-Stance läuft nicht", no_car = "Steig in ein Auto mit vier Rädern", waiting = "Warte auf das Auto...",
+    offline = "VI-Stance läuft nicht", no_car = "Steig in ein Auto oder auf ein Motorrad", waiting = "Warte auf das Auto...",
     ready = "Bereit", moving_pct = "Fährt %d%%",
     front = "Vorne", rear = "Hinten", both = "Beide", f = "V", r = "H",
     height_f = "Höhe vorne", height_r = "Höhe hinten", camber_f = "Sturz vorne", camber_r = "Sturz hinten",
@@ -86,7 +86,7 @@ LANGS.de = {
     chassis = "Fahrwerk", wheels = "Räder", auto = "Automatik", profile = "Profil",
     auto_on = "Automatik: an", auto_off = "Automatik: aus",
     moving = "Fahren: %s", stopped = "Stehen: %s", parked = "Geparkt: %s", off = "aus",
-    order_all = "Alle vier", order_front = "Vorne zuerst", order_rear = "Hinten zuerst",
+    order_both = "Beide Räder", order_all = "Alle vier", order_front = "Vorne zuerst", order_rear = "Hinten zuerst",
     duration = "Dauer", state = "Zustand: %s",
     st_wait = "wartet", st_stopped = "steht", st_moving = "fährt", st_parked = "geparkt (Motor aus)",
     manual = "Manuell bis zum nächsten Halt oder Start",
@@ -107,7 +107,7 @@ LANGS.de = {
 
 LANGS.fr = {
     app = "Stance", tagline = "AIR CONTROL",
-    offline = "VI-Stance ne tourne pas", no_car = "Monte dans une voiture à quatre roues", waiting = "En attente de la voiture...",
+    offline = "VI-Stance ne tourne pas", no_car = "Monte dans une voiture ou sur une moto", waiting = "En attente de la voiture...",
     ready = "Prêt", moving_pct = "En mouvement %d%%",
     front = "Avant", rear = "Arrière", both = "Les deux", f = "AV", r = "AR",
     height_f = "Hauteur avant", height_r = "Hauteur arrière", camber_f = "Carrossage avant", camber_r = "Carrossage arrière",
@@ -117,7 +117,7 @@ LANGS.fr = {
     chassis = "Châssis", wheels = "Roues", auto = "Automatique", profile = "Profil",
     auto_on = "Automatique: oui", auto_off = "Automatique: non",
     moving = "En route: %s", stopped = "À l'arrêt: %s", parked = "Garé: %s", off = "non",
-    order_all = "Les quatre", order_front = "Avant d'abord", order_rear = "Arrière d'abord",
+    order_both = "Les deux roues", order_all = "Les quatre", order_front = "Avant d'abord", order_rear = "Arrière d'abord",
     duration = "Durée", state = "État: %s",
     st_wait = "attente", st_stopped = "à l'arrêt", st_moving = "en route", st_parked = "garé (moteur coupé)",
     manual = "Manuel jusqu'au prochain arrêt ou départ",
@@ -138,7 +138,7 @@ LANGS.fr = {
 
 LANGS.es = {
     app = "Stance", tagline = "AIR CONTROL",
-    offline = "VI-Stance no está activo", no_car = "Sube a un coche de cuatro ruedas", waiting = "Esperando al coche...",
+    offline = "VI-Stance no está activo", no_car = "Sube a un coche o una moto", waiting = "Esperando al coche...",
     ready = "Listo", moving_pct = "Moviendo %d%%",
     front = "Delante", rear = "Detrás", both = "Ambos", f = "D", r = "T",
     height_f = "Altura delante", height_r = "Altura detrás", camber_f = "Caída delante", camber_r = "Caída detrás",
@@ -148,7 +148,7 @@ LANGS.es = {
     chassis = "Suspensión", wheels = "Ruedas", auto = "Automático", profile = "Perfil",
     auto_on = "Automático: sí", auto_off = "Automático: no",
     moving = "En marcha: %s", stopped = "Parado: %s", parked = "Aparcado: %s", off = "no",
-    order_all = "Las cuatro", order_front = "Delante primero", order_rear = "Detrás primero",
+    order_both = "Ambas ruedas", order_all = "Las cuatro", order_front = "Delante primero", order_rear = "Detrás primero",
     duration = "Tiempo", state = "Estado: %s",
     st_wait = "esperando", st_stopped = "parado", st_moving = "en marcha", st_parked = "aparcado (motor apagado)",
     manual = "Manual hasta la próxima parada o arranque",
@@ -169,7 +169,7 @@ LANGS.es = {
 
 LANGS.it = {
     app = "Stance", tagline = "AIR CONTROL",
-    offline = "VI-Stance non è attivo", no_car = "Sali su un'auto a quattro ruote", waiting = "In attesa dell'auto...",
+    offline = "VI-Stance non è attivo", no_car = "Sali su un'auto o una moto", waiting = "In attesa dell'auto...",
     ready = "Pronto", moving_pct = "In movimento %d%%",
     front = "Davanti", rear = "Dietro", both = "Entrambi", f = "A", r = "P",
     height_f = "Altezza anteriore", height_r = "Altezza posteriore", camber_f = "Campanatura ant.", camber_r = "Campanatura post.",
@@ -179,7 +179,7 @@ LANGS.it = {
     chassis = "Assetto", wheels = "Ruote", auto = "Automatico", profile = "Profilo",
     auto_on = "Automatico: sì", auto_off = "Automatico: no",
     moving = "In marcia: %s", stopped = "Fermo: %s", parked = "Parcheggiato: %s", off = "no",
-    order_all = "Tutte e quattro", order_front = "Prima davanti", order_rear = "Prima dietro",
+    order_both = "Entrambe", order_all = "Tutte e quattro", order_front = "Prima davanti", order_rear = "Prima dietro",
     duration = "Durata", state = "Stato: %s",
     st_wait = "in attesa", st_stopped = "fermo", st_moving = "in marcia", st_parked = "parcheggiato (motore spento)",
     manual = "Manuale fino alla prossima fermata o partenza",
@@ -200,7 +200,7 @@ LANGS.it = {
 
 LANGS.pt = {
     app = "Stance", tagline = "AIR CONTROL",
-    offline = "VI-Stance não está ativo", no_car = "Entra num carro de quatro rodas", waiting = "À espera do carro...",
+    offline = "VI-Stance não está ativo", no_car = "Entra num carro ou sobe numa moto", waiting = "À espera do carro...",
     ready = "Pronto", moving_pct = "A mover %d%%",
     front = "Frente", rear = "Trás", both = "Ambos", f = "F", r = "T",
     height_f = "Altura frente", height_r = "Altura trás", camber_f = "Cambagem frente", camber_r = "Cambagem trás",
@@ -210,7 +210,7 @@ LANGS.pt = {
     chassis = "Suspensão", wheels = "Rodas", auto = "Automático", profile = "Perfil",
     auto_on = "Automático: sim", auto_off = "Automático: não",
     moving = "A andar: %s", stopped = "Parado: %s", parked = "Estacionado: %s", off = "não",
-    order_all = "As quatro", order_front = "Frente primeiro", order_rear = "Trás primeiro",
+    order_both = "As duas rodas", order_all = "As quatro", order_front = "Frente primeiro", order_rear = "Trás primeiro",
     duration = "Tempo", state = "Estado: %s",
     st_wait = "à espera", st_stopped = "parado", st_moving = "a andar", st_parked = "estacionado (motor desligado)",
     manual = "Manual até à próxima paragem ou partida",
@@ -231,7 +231,7 @@ LANGS.pt = {
 
 LANGS.pl = {
     app = "Stance", tagline = "AIR CONTROL",
-    offline = "VI-Stance nie działa", no_car = "Wsiądź do auta z czterema kołami", waiting = "Czekam na auto...",
+    offline = "VI-Stance nie działa", no_car = "Wsiądź do auta lub na motocykl", waiting = "Czekam na auto...",
     ready = "Gotowe", moving_pct = "Ruch %d%%",
     front = "Przód", rear = "Tył", both = "Oba", f = "P", r = "T",
     height_f = "Wysokość przód", height_r = "Wysokość tył", camber_f = "Pochylenie przód", camber_r = "Pochylenie tył",
@@ -241,7 +241,7 @@ LANGS.pl = {
     chassis = "Zawieszenie", wheels = "Koła", auto = "Automatyka", profile = "Profil",
     auto_on = "Automatyka: wł.", auto_off = "Automatyka: wył.",
     moving = "Jazda: %s", stopped = "Postój: %s", parked = "Parking: %s", off = "wył.",
-    order_all = "Wszystkie", order_front = "Najpierw przód", order_rear = "Najpierw tył",
+    order_both = "Oba koła", order_all = "Wszystkie", order_front = "Najpierw przód", order_rear = "Najpierw tył",
     duration = "Czas", state = "Stan: %s",
     st_wait = "czekam", st_stopped = "postój", st_moving = "jazda", st_parked = "parking (silnik wył.)",
     manual = "Ręcznie do następnego postoju lub startu",
@@ -385,6 +385,7 @@ function App.parse(b: buffer?, session: string, after: buffer?): any
     local s = {
         online = bit32.band(flags, 1) ~= 0,
         selected = bit32.band(flags, 2) ~= 0,
+        bike = buffer.readu32(b, 444) == 2,
         loaded = bit32.band(flags, 4) ~= 0,
         applied = bit32.band(flags, 8) ~= 0,
         ack = buffer.readu32(b, 16),
@@ -530,6 +531,8 @@ local HOLD_SAVE = 0.8 -- seconds A is held on a preset to save it
 -- 0.2.1: what the controller's lower part shows, one after the other (the badge goes on)
 local AIRFIT_PARTS = { "air", "camber", "track", "size", "rim", "auto", "flow", "profile", "mode" }
 local STATIC_PARTS = { "mode", "air", "camber", "track", "size", "rim", "profile" }
+local BIKE_AIRFIT = { "air", "size", "rim", "auto", "flow", "profile", "mode" }
+local BIKE_STATIC = { "mode", "air", "size", "rim", "profile" }
 
 function App.new(cfg: any): any
     local PARTS = AIRFIT_PARTS
@@ -667,10 +670,12 @@ function App.new(cfg: any): any
         local rows: { any } = {}
         local air = if state then state.air else nil
         local fixed = air ~= nil and air.rigid
-        local parts = if fixed then STATIC_PARTS else AIRFIT_PARTS
+        local bike = state ~= nil and state.bike
+        local parts = if bike then (if fixed then BIKE_STATIC else BIKE_AIRFIT) else (if fixed then STATIC_PARTS else AIRFIT_PARTS)
         if PARTS ~= parts then
+            local previous = PARTS[app.part]
             PARTS = parts
-            app.part = if fixed then 1 else #PARTS
+            app.part = table.find(PARTS, previous) or 1
         end
         if page == "home" then
             -- 0.2.0: the controller. The presets on the screen, below them the four keys (front up and
@@ -737,7 +742,7 @@ function App.new(cfg: any): any
                 word(tr("k_park"), slot_text(if air then air.parked else 0), tr("pad_stand"), 2, function() send("air_parked") end)
             elseif part == "flow" then
                 local ORDERS = { "air_order_all", "air_order_front", "air_order_rear" }
-                local WORDS = { "order_all", "order_front", "order_rear" }
+                local WORDS = { if bike then "order_both" else "order_all", "order_front", "order_rear" }
                 local order = if air then air.order else 0
                 for _, d in { 1, -1 } do
                     table.insert(list, { kind = "key", dir = d, pad = 1, label = tr("pad_order"), value = tr(WORDS[order + 1] or "order_all"),
@@ -772,7 +777,8 @@ function App.new(cfg: any): any
                 end
             end
         elseif page == "chassis" then
-            for _, n in { "front_height", "rear_height", "front_camber", "rear_camber", "front_width", "rear_width" } do
+            local channels = if bike then { "front_height", "rear_height" } else { "front_height", "rear_height", "front_camber", "rear_camber", "front_width", "rear_width" }
+            for _, n in channels do
                 table.insert(rows, value_row(n))
             end
         elseif page == "wheels" then
@@ -791,7 +797,7 @@ function App.new(cfg: any): any
                 act = function() send("air_parked") end } } })
             local order = if air then air.order else 0
             table.insert(rows, { kind = "buttons", items = {
-                { label = tr("order_all"), on = order == 0, act = function() send("air_order_all") end },
+                { label = tr(if bike then "order_both" else "order_all"), on = order == 0, act = function() send("air_order_all") end },
                 { label = tr("order_front"), on = order == 1, act = function() send("air_order_front") end },
                 { label = tr("order_rear"), on = order == 2, act = function() send("air_order_rear") end },
             } })

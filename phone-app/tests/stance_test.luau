@@ -258,6 +258,7 @@ local function publish()
     buffer.writei32(b, 432, A.parked + 1)
     buffer.writei32(b, 436, 1)
     buffer.writei32(b, 440, A.staticSlot or 0)
+    buffer.writei32(b, 444, if P.bike then 2 else 4)
     P.block = b
 end
 
@@ -1117,6 +1118,15 @@ pad("DPAD_DOWN")
 pad("DPAD_DOWN")
 pad("A")
 check(shown("VORNE") and shown("1/9"), "after the last part the air keys again")
+P.bike = true
+tick(3)
+check(shown("1/7") and shown("Luft"), "bike starts with front and rear ride height")
+pad("A")
+check(shown("2/7") and shown("Radgröße"), "bike skips camber and track")
+pad("DPAD_LEFT")
+P.bike = false
+tick(3)
+check(shown("1/9"), "car controls return after bike")
 
 print("== 8 no car, VI-Stance gone")
 P.selected = false

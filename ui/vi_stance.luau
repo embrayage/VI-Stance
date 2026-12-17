@@ -156,7 +156,7 @@ function panel.window(title,draw,options)
     end
 end
 
-local rows = {
+local carRows = {
     {label = "Front ride height", key = "front_height", camber = false},
     {label = "Front camber", key = "front_camber", camber = true},
     {label = "Front track", key = "front_width", camber = false},
@@ -168,6 +168,9 @@ local rows = {
     {label = "Rear diameter", key = "rear_diameter", percent = true},
     {label = "Rear wheel width", key = "rear_wheel_width", percent = true},
 }
+for i,row in ipairs(carRows) do row.valueIndex=i end
+local bikeRows = {carRows[1],carRows[4],carRows[5],carRows[6],carRows[9],carRows[10]}
+local rows = carRows
 local actions = {
     {label = "Save profile", command = "save"},
     {label = "Reload profile", command = "load"},
@@ -230,7 +233,7 @@ local function snapshot()
         pointer = {flags = buffer.readu32(bytes, 392), x = buffer.readi32(bytes, 396), y = buffer.readi32(bytes, 400),
             width = buffer.readi32(bytes, 404), height = buffer.readi32(bytes, 408), press = buffer.readu32(bytes, 412),
             release = buffer.readu32(bytes, 416), px = buffer.readi32(bytes, 420), py = buffer.readi32(bytes, 424), wheel = buffer.readi32(bytes, 428)},
-        air = air, online = bit32.band(flags, 1) ~= 0,
+        air = air, bike = buffer.readu32(bytes,444)==2, online = bit32.band(flags, 1) ~= 0,
         selected = bit32.band(flags, 2) ~= 0,
         loaded = bit32.band(flags, 4) ~= 0,
         applied = bit32.band(flags, 8) ~= 0,
@@ -257,7 +260,7 @@ end
 local function enqueue(command)
     local global = string.sub(command, 1, 9) == "air_bind_" or string.sub(command, 1, 11) == "air_unbind_"
     if not state.online or (not global and (not state.selected or not state.loaded)) then
-        localMessage = "Enter a supported four-wheel car first."
+        localMessage = "Get in a car or on a motorbike first."
         return
     end
     if #pending >= 32 then localMessage = "Waiting for pending changes..." return end
@@ -335,7 +338,15 @@ vise.on_tick(function(dt)
         if latest.generation ~= state.generation then confirmDelete = false end
         state = latest
         local modeActions = if latest.air.rigid then staticActions else airfitActions
-        if airActions ~= modeActions then
+        local nextRows = if latest.bike then bikeRows else carRows
+        if airActions ~= modeActions or rows ~= nextRows then
+            if rows ~= nextRows then
+                rows=nextRows
+                selected=1
+                repeats={}
+                scroll=0
+                pointerReady=false
+            end
             airActions = modeActions
             selectable = #rows + #actions + #airActions
             if selected > selectable then selected = selectable end
@@ -468,7 +479,7 @@ local function drawSuspensionMode()
     panel.text("Transition order:")
     airButton((air.order == 1 and "[x] " or "[ ] ") .. "Front first", "air_order_front"); panel.same_line()
     airButton((air.order == 2 and "[x] " or "[ ] ") .. "Rear first", "air_order_rear"); panel.same_line()
-    airButton((air.order == 0 and "[x] " or "[ ] ") .. "All four", "air_order_all")
+    airButton((air.order == 0 and "[x] " or "[ ] ") .. (state.bike and "Both wheels" or "All four"), "air_order_all")
     panel.text(string.format("Total transition time: %.2f s", air.duration / 1000))
     airButton("Duration -", "air_faster"); panel.same_line(); airButton("Duration +", "air_slower")
     if air.transition then panel.text(string.format("Transition: %d%%", math.floor(air.progress / 10)))
@@ -482,11 +493,11 @@ vise.ui.on_hud(function()
     panel.push_color("border", 0.14, 0.64, 0.83, 0.9)
     panel.push_color("button", 0.08, 0.19, 0.27, 1)
     panel.push_color("button_hover", 0.12, 0.42, 0.58, 1)
-    panel.window("VI-Stance 0.8.4-alpha.1", function()
+    panel.window("VI-Stance 0.8.5-alpha.1", function()
         if not state.online then panel.text("VI-Stance is not ready.")
-        elseif not state.selected then panel.text("Enter a supported four-wheel car.")
+        elseif not state.selected then panel.text("Get in a car or on a motorbike.")
         else
-            panel.text("Vehicle: " .. state.plate)
+            panel.text((state.bike and "Motorbike: " or "Vehicle: ") .. state.plate)
             if state.air and state.air.rigid then panel.same_line() panel.text(state.air.staticSlot > 0 and "STATIC / Preset " .. state.air.staticSlot or "STATIC") end
             panel.text(state.applied and "Settings applied" or "Waiting for vehicle geometry...")
         end
@@ -496,11 +507,12 @@ vise.ui.on_hud(function()
         end
         panel.separator()
         for i, row in ipairs(rows) do
-            if i == 1 then panel.text("FRONT") elseif i == 6 then panel.separator() panel.text("REAR") end
+            if i == 1 then panel.text("FRONT") elseif row.valueIndex == 6 then panel.separator() panel.text("REAR") end
             local value = "--"
             if state.selected then
-                value = row.percent and string.format("%d%%", state.values[i]) or
-                    row.camber and string.format("%.1f deg", state.values[i] / 10) or string.format("%d mm", state.values[i])
+                local n=state.values[row.valueIndex]
+                value = row.percent and string.format("%d%%", n) or
+                    row.camber and string.format("%.1f deg", n / 10) or string.format("%d mm", n)
             end
             panel.push_color("text", selected == i and 0.35 or 0.90, selected == i and 0.87 or 0.93, 1, 1)
             panel.text(rowText(i, row, value))
@@ -528,7 +540,7 @@ vise.ui.on_hud(function()
         panel.separator()
         panel.text("F6: close | Mouse: UI | Hold Ctrl: camera | Wheel: scroll")
         panel.text("Enter/A: RESET or selected action  |  Ctrl+S: save")
-        panel.text("Height/track: -200 to +200 mm, step 5 mm | Camber: 0.1 deg")
+        panel.text(state.bike and "Front / rear height: -200 to +200 mm, step 5 mm" or "Height/track: -200 to +200 mm, step 5 mm | Camber: 0.1 deg")
         panel.text("Diameter: 75-120% | Wheel width: 75-150% | step 1%, RESET 100%")
         panel.text("Wheel size: tire + rim. Ride height remains a separate setting.")
         if panel.button("Close##stance") then visible = false confirmDelete = false end

@@ -202,18 +202,13 @@ bool valid_basis(const WheelBasis& basis) noexcept {
 }
 bool read_binding(const VehicleObservation& vehicle, unsigned index, WheelBinding& out) noexcept {
     out={}; out.wheel=vehicle.wheels[index].address;
-    if (vehicle.wheel_count==2) {
-        // Motorbike: tire size only; no suspension, track or camber binding.
-        std::uintptr_t bike_owner{};
-        return out.wheel && read(out.wheel+0x1160,bike_owner) && bike_owner==vehicle.address &&
-            capture_wheel_dimensions(out.wheel,out.dimensions);
-    }
     std::uintptr_t owner{},runtime_owner{},override_ptr{};
     std::uint32_t count{},capacity{},slot{},flags{};
     unsigned char override_flag{};
     float x{},secondary{},authored{};
     if (!out.wheel || !read(out.wheel+0x1160,owner) || owner!=vehicle.address ||
-        !read(out.wheel+0x1180,out.runtime) || !out.runtime ||
+        !capture_wheel_dimensions(out.wheel,out.dimensions))return false;
+    if (!read(out.wheel+0x1180,out.runtime) || !out.runtime ||
         !read(out.runtime,runtime_owner) || runtime_owner!=vehicle.address ||
         !read(out.runtime+8,out.info) || !out.info ||
         !read(out.runtime+0x48,out.original_height) || !std::isfinite(out.original_height) ||
@@ -221,8 +216,16 @@ bool read_binding(const VehicleObservation& vehicle, unsigned index, WheelBindin
         !read(out.info+0x9c,authored) || !std::isfinite(authored) ||
         !read(out.wheel+0xc10,capacity) || capacity!=7 ||
         !read(out.wheel+0xc14,count) || count==0 || count>capacity ||
-        !read(out.wheel+0x1010,slot) || slot>=count ||
-        !read(out.wheel+0xc08,override_ptr) || !override_ptr ||
+        !read(out.wheel+0x1010,slot) || slot>=count) {
+        // Keep the existing size-only path if the bike's suspension is
+        // still streaming. A changed runtime will trigger a guarded rebind.
+        out.runtime=out.info=0;out.original_height=0;
+        return vehicle.wheel_count==2;
+    }
+    out.applied_height=out.original_height;
+    // Fork and swingarm have no left/right pair. Never edit their bind basis.
+    if(vehicle.wheel_count==2)return true;
+    if (!read(out.wheel+0xc08,override_ptr) || !override_ptr ||
         !read(override_ptr+5,override_flag) || override_flag!=0 ||
         !read(out.wheel+0x1198,flags)) return false;
     out.root_x=out.wheel+0xc60+static_cast<std::uintptr_t>(slot)*0x90;
@@ -231,10 +234,8 @@ bool read_binding(const VehicleObservation& vehicle, unsigned index, WheelBindin
     out.applied_x=x;
     if (!read(out.root_x-0x30,out.original_basis) || !valid_basis(out.original_basis)) return false;
     out.applied_basis=out.original_basis;
-    if(!capture_wheel_dimensions(out.wheel,out.dimensions))return false;
     out.left=(flags&2)!=0;
     if (out.left!=(index==0 || index==2)) return false;
-    out.applied_height=out.original_height;
     return true;
 }
 bool validate_binding(GeometryBinding& binding,std::string& error) {
@@ -272,7 +273,8 @@ bool bind_geometry(const VehicleObservation& observation,GeometryBinding& out,st
         out.vehicle=observation;
         for(unsigned i=0;i<observation.wheel_count;++i) {
             if (!read_binding(observation,i,out.wheels[i])) {error="Wheel binding could not be verified";out={};return false;}
-            if (observation.wheel_count==4) for(unsigned j=0;j<i;++j) if(out.wheels[i].runtime==out.wheels[j].runtime) {
+            for(unsigned j=0;j<i;++j) if(out.wheels[i].wheel==out.wheels[j].wheel ||
+                (out.wheels[i].runtime && out.wheels[i].runtime==out.wheels[j].runtime)) {
                 error="Suspension runtime is shared between wheels";out={};return false;
             }
         }
@@ -302,10 +304,11 @@ bool reset_travel(ResetTravel reset,std::uintptr_t runtime) noexcept {
 }
 }
 bool sync_static_travel(GeometryBinding& b,ResetTravel reset,std::string& error) noexcept {
-    if(!b.bound || !reset || b.vehicle.wheel_count!=4){error="Static requires four bound wheels";return false;}
+    const unsigned count=b.vehicle.wheel_count;
+    if(!b.bound || !reset || !supported_wheel_count(count)){error="Static requires a supported suspension";return false;}
     std::array<float,4> lengths{},limits{};
     std::array<bool,4> update{};
-    for(unsigned i=0;i<4;++i){
+    for(unsigned i=0;i<count;++i){
         const auto& w=b.wheels[i];std::uintptr_t owner{},runtime{},info{};float center{};
         if(!w.wheel || !w.runtime || (w.runtime&15) || !read(w.wheel+0x1180,runtime) || runtime!=w.runtime ||
            !read(runtime,owner) || owner!=b.vehicle.address || !read(runtime+8,info) || info!=w.info ||
@@ -328,7 +331,7 @@ bool sync_static_travel(GeometryBinding& b,ResetTravel reset,std::string& error)
             if(std::abs(compression-center)>static_clearance+1e-7f)update[i]=true;
         }
     }
-    for(unsigned i=0;i<4;++i){
+    for(unsigned i=0;i<count;++i){
         auto& w=b.wheels[i];
         if(update[i]){
             if((b.rigid && lengths[i]!=limits[i] && !set_scalar(w.runtime+0x30,limits[i])) ||
@@ -341,7 +344,26 @@ bool sync_static_travel(GeometryBinding& b,ResetTravel reset,std::string& error)
             }
         }
     }
-    for(auto& w:b.wheels)w.travel_locked=b.rigid;
+    for(unsigned i=0;i<count;++i)b.wheels[i].travel_locked=b.rigid;
+    return true;
+}
+bool suspension_targets(const GeometryBinding& binding,const Stance& frame,const std::array<int,2>* reference,
+                        std::array<float,4>& current,std::array<float,4>& target,std::string& error) noexcept {
+    const unsigned count=binding.vehicle.wheel_count;
+    if(!binding.bound || !supported_wheel_count(count)){error="No suspension binding";return false;}
+    for(unsigned i=0;i<count;++i){
+        const auto& w=binding.wheels[i];
+        const unsigned axle=axle_for_wheel(count,i);
+        std::uintptr_t owner{};float secondary{};
+        if(!w.runtime || !read(w.runtime,owner) || owner!=binding.vehicle.address ||
+           !read(w.runtime+0x48,current[i]) || !std::isfinite(current[i]) ||
+           !read(w.runtime+0x4c,secondary) || !std::isfinite(secondary) || std::abs(secondary)>1){
+            error="Suspension not ready or owner changed";return false;
+        }
+        target[i]=reference?airfit_height_target(w.original_height,frame[3*axle],(*reference)[axle],secondary)
+                           :w.original_height+static_cast<float>(frame[3*axle]/1000.0);
+        if(!std::isfinite(target[i]) || std::abs(target[i])>1){error="Suspension target out of bounds";return false;}
+    }
     return true;
 }
 static bool apply_geometry_frame(GeometryBinding& binding,Profile adjustment,const Stance* smooth,const std::array<int,2>* reference,bool continuous,std::string& error) noexcept {
@@ -351,38 +373,25 @@ static bool apply_geometry_frame(GeometryBinding& binding,Profile adjustment,con
         for(unsigned j=0;j<6;++j)if(!std::isfinite(frame[j]) || std::abs(frame[j])>(j%3==1?150:200)){error="Invalid continuous stance target";return false;}
         const auto base=image();
         if (!base || !validate_binding(binding,error)) return false;
-        if(binding.vehicle.wheel_count==2) {
-            // Motorbike: only tire diameter and width, front wheel (30) and rear wheel (32).
-            if(continuous) return true;
-            std::array<std::uintptr_t,4> bike_wheels{};std::array<WheelDimensionState,4> bike_states{};
-            std::array<int,4> bike_diameters{100,100,100,100},bike_widths{100,100,100,100};
-            for(unsigned i=0;i<2;++i) {
-                bike_wheels[i]=binding.wheels[i].wheel;bike_states[i]=binding.wheels[i].dimensions;
-                bike_diameters[i]=adjustment.diameter_for_wheel(i==0?0:2);bike_widths[i]=adjustment.width_for_wheel(i==0?0:2);
-            }
-            const bool bike_ok=apply_wheel_dimensions(wheel_dimension_natives(base),binding.vehicle.address,binding.vehicle.component,
-                bike_wheels,bike_states,bike_diameters,bike_widths,error,false,2);
-            for(unsigned i=0;i<2;++i)binding.wheels[i].dimensions=bike_states[i];
-            return bike_ok;
-        }
+        const unsigned count=binding.vehicle.wheel_count;
+        const bool bike=count==2;
         const bool travel_control=binding.rigid || std::any_of(binding.wheels.begin(),binding.wheels.end(),[](const auto& w){return w.travel_locked;});
         if(travel_control && !travel_backend_verified(base)){error="Static suspension layout not supported";return false;}
         std::array<float,4> target_x{},target_height{},target_shift{},current_height{};
         std::array<WheelBasis,4> target_basis{},current_basis{};
-        for(unsigned i=0;i<4;++i) {
+        const bool sizing_only=bike && (!binding.wheels[0].runtime || !binding.wheels[1].runtime) &&
+            !travel_control && !reference && frame[0]==0 && frame[3]==0;
+        if(!sizing_only && !suspension_targets(binding,frame,reference,current_height,target_height,error))return false;
+        if(!bike)for(unsigned i=0;i<count;++i) {
             const auto& w=binding.wheels[i];
             float current{};
             if(!read(w.root_x,current) || !std::isfinite(current)) {error="Invalid wheel translation";return false;}
             const unsigned axle=i<2?0:3;
             target_shift[i]=(w.left?-1.0f:1.0f)*static_cast<float>(frame[axle+2]/2000.0);
             target_x[i]=persistent_track_target(current,w.original_x,w.applied_width_shift,target_shift[i]);
-            target_height[i]=w.original_height+static_cast<float>(frame[axle]/1000.0);
-            if(reference){float secondary{};if(!read(w.runtime+0x4c,secondary) || !std::isfinite(secondary) || std::abs(secondary)>1){error="Native height offset unavailable";return false;}
-                target_height[i]=airfit_height_target(w.original_height,frame[axle],(*reference)[i<2?0:1],secondary);}
             target_basis[i]=camber_target_precise(w.original_basis,w.left,frame[axle+1]);
             if(!valid_basis(target_basis[i])) {error="Physical wheel basis exceeds guarded limits";return false;}
-            if(!read(w.root_x-0x30,current_basis[i]) || !valid_basis(current_basis[i]) ||
-               !read(w.runtime+0x48,current_height[i])) {error="Invalid wheel basis/height";return false;}
+            if(!read(w.root_x-0x30,current_basis[i]) || !valid_basis(current_basis[i])) {error="Invalid wheel basis";return false;}
             // Cached bind bases are static; accept only our last basis or a
             // native reset. Do not overwrite another mod's rotation/scale.
             for(unsigned j=0;j<12;++j) {
@@ -391,40 +400,44 @@ static bool apply_geometry_frame(GeometryBinding& binding,Profile adjustment,con
                     error="Wheel bind basis changed; geometry write refused";return false;
                 }
             }
-            if(!std::isfinite(target_x[i]) || std::abs(target_x[i])>5 || std::abs(target_height[i])>1) {
+            if(!std::isfinite(target_x[i]) || std::abs(target_x[i])>5) {
                 error="Adjustment exceeds guarded runtime bounds";return false;
             }
         }
         std::array<std::uintptr_t,4> wheel_addresses{};
         std::array<WheelDimensionState,4> dimension_states{};
         std::array<int,4> diameters{},widths{};
-        for(unsigned i=0;i<4;++i) {
+        for(unsigned i=0;i<count;++i) {
             wheel_addresses[i]=binding.wheels[i].wheel;dimension_states[i]=binding.wheels[i].dimensions;
-            diameters[i]=adjustment.diameter_for_wheel(i);widths[i]=adjustment.width_for_wheel(i);
+            const auto profile_index=2*axle_for_wheel(count,i);
+            diameters[i]=adjustment.diameter_for_wheel(profile_index);widths[i]=adjustment.width_for_wheel(profile_index);
         }
         const bool dimensions_ok=continuous || apply_wheel_dimensions(wheel_dimension_natives(base),binding.vehicle.address,binding.vehicle.component,
-            wheel_addresses,dimension_states,diameters,widths,error,true);
-        for(unsigned i=0;i<4;++i)binding.wheels[i].dimensions=dimension_states[i];
+            wheel_addresses,dimension_states,diameters,widths,error,true,count);
+        for(unsigned i=0;i<count;++i)binding.wheels[i].dimensions=dimension_states[i];
         if(!dimensions_ok)return false;
-        for(unsigned i=0;i<4;++i) {
+        for(unsigned i=0;i<count;++i) {
             auto& w=binding.wheels[i];
-            float current_x{};
-            if(!read(w.root_x,current_x)) {error="Wheel position read failed";return false;}
-            bool rig_changed=false;
-            if(std::abs(current_x-target_x[i])>0.0000001f) {
-                if(!set_scalar(w.root_x,target_x[i])) {error="Wheel position write failed";return false;}
-                w.applied_width_shift=target_shift[i];
-                rig_changed=true;
-            }
-            w.applied_x=target_x[i];
-            if(current_basis[i]!=target_basis[i]) {
-                if(!set_basis(w.root_x-0x30,target_basis[i])) {error="Wheel basis write failed";return false;}
-                w.applied_basis=target_basis[i];
-                rig_changed=true;
-            }
-            if(rig_changed) {
-                if(!continuous)w.dimensions.contact_pending=true;
-                if(!dirty_rig(w.wheel)) {error="Wheel rig refresh failed";return false;}
+            if(sizing_only)continue;
+            if(!bike){
+                float current_x{};
+                if(!read(w.root_x,current_x)) {error="Wheel position read failed";return false;}
+                bool rig_changed=false;
+                if(std::abs(current_x-target_x[i])>0.0000001f) {
+                    if(!set_scalar(w.root_x,target_x[i])) {error="Wheel position write failed";return false;}
+                    w.applied_width_shift=target_shift[i];
+                    rig_changed=true;
+                }
+                w.applied_x=target_x[i];
+                if(current_basis[i]!=target_basis[i]) {
+                    if(!set_basis(w.root_x-0x30,target_basis[i])) {error="Wheel basis write failed";return false;}
+                    w.applied_basis=target_basis[i];
+                    rig_changed=true;
+                }
+                if(rig_changed) {
+                    if(!continuous)w.dimensions.contact_pending=true;
+                    if(!dirty_rig(w.wheel)) {error="Wheel rig refresh failed";return false;}
+                }
             }
             // Rebuild the native range on unlock even if both modes use the same height.
             if(binding.refresh_height || (!binding.rigid && w.travel_locked) || std::abs(current_height[i]-target_height[i])>0.0000001f) {
@@ -441,10 +454,10 @@ static bool apply_geometry_frame(GeometryBinding& binding,Profile adjustment,con
         if(continuous)return true; // Native continuous rig/height updates; no spring reset per frame.
         // Refresh contacts only after physical support, track and suspension
         // changes, so the native cache observes the complete combined target.
-        for(unsigned i=0;i<4;++i)dimension_states[i]=binding.wheels[i].dimensions;
+        for(unsigned i=0;i<count;++i)dimension_states[i]=binding.wheels[i].dimensions;
         const bool contacts_ok=refresh_wheel_contacts(wheel_dimension_natives(base),binding.vehicle.address,
-            binding.vehicle.component,wheel_addresses,dimension_states,error);
-        for(unsigned i=0;i<4;++i)binding.wheels[i].dimensions=dimension_states[i];
+            binding.vehicle.component,wheel_addresses,dimension_states,error,count);
+        for(unsigned i=0;i<count;++i)binding.wheels[i].dimensions=dimension_states[i];
         return contacts_ok;
     } catch(const std::exception& e) {error=e.what();return false;} catch(...) {return false;}
 }
@@ -465,10 +478,19 @@ bool read_suspension_sample(const GeometryBinding& binding,SuspensionSample& out
 }
 bool capture_airfit_reference(const GeometryBinding& binding,std::array<int,2>& out,std::string& error) noexcept {
     if(!binding.bound){error="No suspension binding";return false;}
-    if(binding.vehicle.wheel_count==2){error="Airfit needs a four-wheel car";return false;}
+    const auto count=binding.vehicle.wheel_count;
+    if(!supported_wheel_count(count)){error="Unsupported wheel count";return false;}
     std::array<float,4> secondary{};
-    for(unsigned i=0;i<4;++i){std::uintptr_t owner{};
-        if(!read(binding.wheels[i].runtime,owner) || owner!=binding.vehicle.address || !read(binding.wheels[i].runtime+0x4c,secondary[i]) || !std::isfinite(secondary[i]) || std::abs(secondary[i])>1){error="Native height reference unavailable";return false;}}
+    for(unsigned i=0;i<count;++i){
+        const auto rt=binding.wheels[i].runtime;
+        std::uintptr_t owner{};
+        if(!rt || !read(rt,owner) || owner!=binding.vehicle.address || !read(rt+0x4c,secondary[i]) ||
+           !std::isfinite(secondary[i]) || std::abs(secondary[i])>1){error="Native height reference unavailable";return false;}
+    }
+    if(count==2){
+        out={static_cast<int>(std::lround(secondary[0]*1000)),static_cast<int>(std::lround(secondary[1]*1000))};
+        return true;
+    }
     if(std::abs(secondary[0]-secondary[1])>.001f || std::abs(secondary[2]-secondary[3])>.001f){error="Native left/right height references differ";return false;}
     out={static_cast<int>(std::lround((secondary[0]+secondary[1])*500)),static_cast<int>(std::lround((secondary[2]+secondary[3])*500))};return true;
 }
@@ -504,8 +526,12 @@ bool recover_geometry(GeometryBinding& binding,const VehicleObservation& now,std
             error="Cannot recover a replaced vehicle identity";return false;
         }
         GeometryBinding replacement;
+        if(now.wheel_count!=old.wheel_count){error="Wheel count changed";return false;}
         if(!bind_geometry(now,replacement,error)) return false;
         for(unsigned i=0;i<replacement.vehicle.wheel_count;++i) {
+            if(binding.wheels[i].runtime && !replacement.wheels[i].runtime){
+                error="Waiting for suspension initialization";return false;
+            }
             if(!reconcile_wheel(binding.wheels[i],replacement.wheels[i])) {
                 error="Unknown live suspension/orientation override; recovery deferred";return false;
             }

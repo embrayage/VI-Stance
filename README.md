@@ -1,12 +1,21 @@
 # VI-Stance
 
-## v0.8.4-alpha.1 — Static suspension and parked cars
+## v0.8.5-alpha.1 — Motorbike suspension, Airfit and Static
 
-**[Download the Windows x64 ZIP](https://github.com/embrayage/VI-Stance/releases/download/v0.8.4-alpha.1/VI-Stance-v0.8.4-alpha.1-windows-x64.zip)**.
+**[Download the Windows x64 ZIP](https://github.com/embrayage/VI-Stance/releases/download/v0.8.5-alpha.1/VI-Stance-v0.8.5-alpha.1-windows-x64.zip)**.
 One archive includes the plugin, F6 panel, Stance phone app and matching car
 and rim pictures. Extract both folders beside the runner executable. To install
 only F6 on a fresh setup, extract just `plugins/`. See [phone setup](#phone-app-optional)
 for requirements and how to disable a previously installed app.
+
+For two-wheel vehicles, F6 and the phone now offer independent front and
+rear ride height, diameter and tire width. Airfit presets recall the two
+heights, not the wheel dimensions. Use Both wheels, Front first or Rear first,
+automatic Moving / Stopped / Parked and the existing global key bindings.
+Static limits front and rear travel independently. Track and camber are
+car-only. This is an alpha: suspension behavior may vary by bike and terrain.
+
+## v0.8.4-alpha.1 — Static suspension and parked cars
 
 Saved cars can now wait for the player to reach the parking level instead of
 losing their physics wake 30 seconds after discovery. Each car checks its own
@@ -39,7 +48,7 @@ See [Airfit and Static](docs/airfit.md) for mode selection and storage.
 
 - Keep the car just left selected on foot while it is your last vehicle and within **30 m**.
 - Add **Stance**, an optional in-game phone app. The **F6 panel remains available** whether or not the app is installed.
-- Add independent front/rear **wheel diameter and tire width** for motorbikes. Height, camber, track and Airfit remain four-wheel-car features.
+- Add independent front/rear **wheel diameter and tire width** for motorbikes.
 - Motorbikes without plate data use `BIKE` per model; cars retain their real model+plate identity.
 - Preserve existing profiles, presets and binds. GTA VI save synchronization and sound effects are not included.
 
@@ -85,7 +94,7 @@ See [Airfit behavior and storage](docs/airfit.md), [changelog](CHANGELOG.md) and
 
 ## Features
 
-- Ten compact rows, each with **RESET | - | +** and its current value:
+- Ten rows on cars, six on bikes, each with **RESET | - | +** and its current value:
   height, camber, track, wheel diameter and wheel width, independently for each axle.
 - Height and total track width: **5 mm steps**, -200 to +200 mm.
 - Camber: **0.1-degree steps**, -15.0 to +15.0 degrees.
@@ -129,7 +138,7 @@ The current bootstrap uses the standard `plugins/` and `scripts/` runner layout.
 2. If you installed v0.5's modified menu, **restore the official VISE Menu**
    from VISE's own release or your original backup. Keep its personal settings.
 3. Install VISE's official Luau plugin and enable the settings above.
-4. Extract `VI-Stance-v0.8.4-alpha.1-windows-x64.zip` into the runner executable
+4. Extract `VI-Stance-v0.8.5-alpha.1-windows-x64.zip` into the runner executable
    directory, normally `Larp/bin/`.
 5. Launch normally and press **F6** to open VI-Stance.
 
@@ -176,7 +185,7 @@ panel releases the lock, with Enter/Escape and A/B held through close drained
 until released. A short lease fails open if the UI stops sending heartbeats;
 missing render callbacks also close the panel and release gameplay.
 
-Select **Save profile** to keep all ten values across sessions. A row RESET or
+Select **Save profile** to keep the vehicle's settings across sessions. A row RESET or
 **Reset all** changes runtime offsets only; the saved file remains unchanged.
 **Reload profile** discards prepared changes for the saved version. **Delete profile**
 removes that car's saved settings, zeroes height/track/camber and restores dimensions to 100%.
@@ -210,10 +219,10 @@ only after validation, without stacking recognized offsets. Read/binding failure
 are retried, including on foot. Saved cars can be rediscovered through the last-player-vehicle
 or nearby-vehicle query without re-entry; there is no world-wide vehicle scan.
 
-- Four-wheel cars with recognized bindings. Motorbikes (two wheels): wheel diameter and tire width
-  only, front and rear; height, track, camber and Airfit do not apply to them.
-- A different model or plate remains a different profile. No model-wide fallback for cars; motorbikes
-  have no plate data and share one profile per model (stored under the plate `BIKE`).
+- Four-wheel cars with recognized bindings. Motorbikes (two wheels): height,
+  wheel diameter, tire width, Airfit and Static; no track or camber controls.
+- A different model or plate remains a different profile. Only motorbikes without
+  plate data share one profile per model (stored under the plate `BIKE`).
 - Native lowered suspension and unrecognized live overrides retain priority.
 - Extreme offsets can clip. Camber is not a validated physical alignment model.
 - Despawned cars are not kept alive; an unexposed recreated car still needs discovery.
@@ -234,7 +243,7 @@ and baseline math, plugin ABI without VISE Menu, the UI wire protocol and real
 import-slot input filtering/restoration/coexistence on a synthetic PE fixture.
 The actual shipped UI also passes a headless integration check against the
 **unmodified official Luau binary** and real backend command/tick logic with
-simulated cars: ten-row rendering, 0.1-degree/1% changes, independent RESET, acknowledgements,
+simulated cars and bikes: adaptive rows, 0.1-degree/1% changes, independent RESET, acknowledgements,
 stale-car rejection, Save/Reload, open/close input leases, render-loss recovery and offline state.
 The UI also passes against the official v0.4.0 and v0.5.0 Luau binaries. A standalone rendered preview has
 been inspected. Exact in-game mission transitions, input capture, display scaling

@@ -6,9 +6,20 @@ void load_static_stance(AirVehicle& air,Profile& profile) {
     profile=with_stance(profile,air.config.presets[air.selected].values);
     air.transition.reset(stance_of(profile));
 }
-void ensure_airfit(AirVehicle& air,Profile& profile,const VehicleIdentity& identity) {
+void bike_height_only(Profile& profile) {
+    profile.front_camber_tenths=profile.rear_camber_tenths=0;
+    profile.front_track_width_mm=profile.rear_track_width_mm=0;
+}
+void ensure_airfit(AirVehicle& air,Profile& profile,const VehicleIdentity& identity,unsigned count) {
     if(!air.loaded){
+        if(count==2)bike_height_only(profile);
         if(g.air_store)air.config=g.air_store->load(identity);
+        if(count==2)for(auto& preset:air.config.presets){
+            // Legacy files may contain car-only channels. Do not let them
+            // affect transition order, timing or the displayed stance.
+            auto& s=preset.values;
+            s[1]=s[2]=s[4]=s[5]=0;
+        }
         load_static_stance(air,profile);
         air.transition.reset(stance_of(profile));air.loaded=true;
     }
@@ -25,7 +36,7 @@ void ensure_air_reference(AirVehicle& air,const GeometryBinding& geometry) {
     air.config.native_reference_mm=reference;air.config.reference_set=true;
 }
 bool apply_air_frame(const AirVehicle& air,GeometryBinding& geometry,Profile profile,const Stance& frame,bool maintain,std::string& error) {
-    geometry.rigid=air.config.is_static() && geometry.vehicle.wheel_count==4;
+    geometry.rigid=air.config.is_static() && supported_wheel_count(geometry.vehicle.wheel_count);
     if(air_height_owned(air))return apply_controlled_airfit_geometry(geometry,profile,frame,air.config.native_reference_mm,maintain,error);
     return maintain?apply_geometry(geometry,profile,error):apply_airfit_geometry(geometry,profile,frame,error);
 }
@@ -55,7 +66,7 @@ bool air_command(const std::string& command) {
         }
     }
     if(!g.identity || !g.profile_loaded)throw std::runtime_error("Enter a supported vehicle first");
-    ensure_airfit(g.air,g.pending,*g.identity);
+    ensure_airfit(g.air,g.pending,*g.identity,g.observation.wheel_count);
     const bool static_apply=g.air.config.is_static() && command.starts_with("air_apply_");
     if(command=="air_mode_airfit" || command=="air_mode_static" || command.starts_with("air_static_") || static_apply){
         auto next=g.air.config;
@@ -63,7 +74,7 @@ bool air_command(const std::string& command) {
         const bool recall=command.starts_with("air_static_") || static_apply;
         if(!recall && rigid==next.is_static())return true;
         if(rigid){
-            if(g.observation.wheel_count!=4)throw std::runtime_error("Static requires a four-wheel car.");
+            if(!supported_wheel_count(g.observation.wheel_count))throw std::runtime_error("Unsupported suspension.");
             if(!g.geometry.bound || !g.geometry_applied)throw std::runtime_error("Wait for vehicle geometry before enabling Static.");
             if(!next.reference_set){
                 std::string error;

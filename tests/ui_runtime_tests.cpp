@@ -17,7 +17,7 @@ int color_depth{};
 std::map<std::string,std::pair<int,int>> drawn;
 std::uint64_t occupied=1;
 bool engine_running=true;
-std::array<Profile,3> car_values{};
+std::array<Profile,4> car_values{};
 void check(bool value,const char* why){if(!value)throw std::runtime_error(why);}
 void VISE_CALL logger(void*,vise_log_level_t level,vise_str_view_t s){
     const std::string text(s.data,s.len);messages.push_back(text);
@@ -33,7 +33,7 @@ vise_status_t VISE_CALL native(void*,uint64_t hash,vise_native_ctx_v1* ctx){
     else if(hash==vise::natives::VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING)ctx->returns[0]=engine_running;
     return VISE_OK;
 }
-int VISE_CALL begin(void*,const char* title,float,float,float,float,uint32_t){check(std::string(title)=="VI-Stance 0.8.4-alpha.1","Wrong window title");++windows;return 1;}
+int VISE_CALL begin(void*,const char* title,float,float,float,float,uint32_t){check(std::string(title)=="VI-Stance 0.8.5-alpha.1","Wrong window title");++windows;return 1;}
 void VISE_CALL end(void*){}
 void VISE_CALL text(void*,const char* value){labels.emplace_back(value);}
 int VISE_CALL button(void*,const char* label){++buttons;if(press==label){press.clear();return 1;}return 0;}
@@ -59,9 +59,9 @@ struct TemporaryDirectory {
 namespace vi_stance {
 bool initialize_geometry_backend(std::string&) noexcept {return false;}
 bool observe_vehicle(vise::NativeHandle h,VehicleObservation& out,bool) noexcept {
-    if(!h.lo || h.lo>2)return false;
+    if(!h.lo || h.lo>3)return false;
     out={};out.handle=h;out.address=static_cast<std::uintptr_t>(h.lo*4096);out.component=out.address+100;
-    out.model=123;out.plate=h.lo==1?"UI CAR A":"UI CAR B";out.wheel_count=4;return true;
+    out.model=123;out.plate=h.lo==1?"UI CAR A":h.lo==2?"UI CAR B":"BIKE";out.wheel_count=h.lo==3?2:4;return true;
 }
 bool geometry_bindings_verified() noexcept{return true;}
 bool read_suspension_sample(const GeometryBinding&,SuspensionSample&,std::array<float,4>&) noexcept{return false;}
@@ -191,6 +191,16 @@ int wmain(int argc,wchar_t** argv){
         lua_tick(lua_user,0.05);
         press="Save profile##action1";dispatch(0);lua_tick(lua_user,0.05);on_tick(nullptr,0.05);
         check(g.store->load({123,"UI CAR B"})==Profile{},"Dedicated UI Save failed");
+        occupied=3;on_tick(nullptr,.5);lua_tick(lua_user,.05);labels.clear();dispatch(0);
+        check(contains("Motorbike:") && contains("Rear ride height") && !contains("Front camber") &&
+              !contains("Rear track") && contains("Rear wheel width"),"Bike F6 rows incorrect");
+        press="+##rear_height";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        check(car_values[3].rear_height_mm==5 && !car_values[3].front_height_mm,"Bike rear height routed to wrong wheel");
+        lua_tick(lua_user,.05);press="Save Preset 1##air_save_1";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        lua_tick(lua_user,.05);press="[ ] Static##air_mode_static";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        check(g.geometry.rigid && g.air.config.presets[0].values[3]==5,"Bike UI Static or Airfit save failed");
+        occupied=2;on_tick(nullptr,.5);lua_tick(lua_user,.05);labels.clear();dispatch(0);
+        check(contains("Front camber") && contains("Rear track") && !g.geometry.rigid,"Car UI did not return after bike");
         // Exercise the real independent HUD hitboxes with the official VM,
         // including hidden-overlay operation (dispatch(0)), no fake buttons.
         const auto pointer_frame=[&](unsigned flags,int x,int y,unsigned down,unsigned up,int px,int py,int wheel=0,int height=1200){
@@ -201,7 +211,7 @@ int wmain(int argc,wchar_t** argv){
         };
         g.pending.front_height_mm=25;apply_pending();publish_ui();drawn.clear();
         pointer_frame(3,0,0,0,0,0,0);
-        check(drawn.contains("Save profile") && drawn.contains("VI-Stance 0.8.4-alpha.1"),"Independent HUD did not render buttons/title");
+        check(drawn.contains("Save profile") && drawn.contains("VI-Stance 0.8.5-alpha.1"),"Independent HUD did not render buttons/title");
         const auto [sx,sy]=drawn.at("Save profile");
         pointer_frame(11,sx+2,sy+2,1,0,sx+2,sy+2);
         pointer_frame(3,sx+2,sy+2,1,1,sx+2,sy+2);

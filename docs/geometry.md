@@ -1,5 +1,15 @@
 # Geometry backend and verification scope
 
+## Two-wheel suspension
+
+For motorbikes the wheel array is [front 30, rear 32]. Each runtime must be
+distinct and owned by the vehicle. Height and Static use the same guarded
+per-wheel functions as cars. No paired-wheel translation or camber basis is
+read or written on a bike. The two secondary suspension references may differ.
+Size-only profiles can still be applied while suspension data is unavailable.
+Only selected, previously tracked and last-player bikes are eligible, never
+the general proximity scan or the parked-car velocity fallback.
+
 ## Static suspension (experimental)
 
 The game measures compression from full extension. At the same ride height

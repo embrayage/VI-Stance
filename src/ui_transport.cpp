@@ -134,6 +134,7 @@ void UiTransport::publish(const UiState& state) noexcept {
     put(428,state.pointer.wheel);
     put(432,state.air.parked+1);put(436,state.air_motion);
     put(440,state.air.static_slot>=0?state.air.static_slot+1:0);
+    put(444,state.wheel_count);
     snapshot.revision.fetch_add(1,std::memory_order_release);
 }
 std::vector<UiRequest> UiTransport::poll(){

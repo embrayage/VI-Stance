@@ -26,8 +26,11 @@ struct VehicleObservation {
     std::uint32_t wheel_count{};
     std::array<WheelObservation, 4> wheels{};
 };
-// Four-wheel cars (wheels 30,31,32,33) and motorbikes (front 30, rear 32; tire size only).
+// Four-wheel cars (30,31,32,33) and motorbikes (front 30, rear 32).
 constexpr bool supported_wheel_count(std::uint32_t count) noexcept { return count==4 || count==2; }
+constexpr unsigned axle_for_wheel(unsigned count,unsigned index) noexcept {
+    return index < count / 2 ? 0u : 1u;
+}
 bool observe_vehicle(vise::NativeHandle handle, VehicleObservation& out, bool capture_wheels = false) noexcept;
 bool geometry_bindings_verified() noexcept;
 bool initialize_geometry_backend(std::string& error) noexcept;
@@ -52,6 +55,8 @@ struct GeometryBinding {
 // Private per-wheel suspension caches only. The shared handling data is read-only.
 using ResetTravel = void(*)(std::uintptr_t,bool);
 bool sync_static_travel(GeometryBinding&,ResetTravel,std::string& error) noexcept;
+bool suspension_targets(const GeometryBinding&,const Stance&,const std::array<int,2>* reference,
+                        std::array<float,4>& current,std::array<float,4>& target,std::string& error) noexcept;
 bool bind_geometry(const VehicleObservation&, GeometryBinding&, std::string& error) noexcept;
 using SuspensionSample=std::array<std::array<float,4>,4>;
 bool read_suspension_sample(const GeometryBinding&,SuspensionSample&,std::array<float,4>& centers) noexcept;
