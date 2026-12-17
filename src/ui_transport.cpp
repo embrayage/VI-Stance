@@ -135,6 +135,8 @@ void UiTransport::publish(const UiState& state) noexcept {
     put(432,state.air.parked+1);put(436,state.air_motion);
     put(440,state.air.static_slot>=0?state.air.static_slot+1:0);
     put(444,state.wheel_count);
+    put(448,static_cast<std::uint32_t>(state.drift_steering));
+    put(452,state.drift_grip_hundredths[0]);put(456,state.drift_grip_hundredths[1]);
     snapshot.revision.fetch_add(1,std::memory_order_release);
 }
 std::vector<UiRequest> UiTransport::poll(){

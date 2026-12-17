@@ -1,5 +1,29 @@
 # Dedicated UI and official dependencies
 
+## Drift mode (F6, cars only)
+
+The button below the profile actions applies the Vectre's Drift steering lock
+(1.31 radians, about 75.1 degrees), traction bias (0.5245), low-speed loss
+multiplier (0), road peak/sliding grip (1.15/1.30) and off-road peak/sliding
+grip (1.05/1.23). It does not install a shop kit or change suspension, engine,
+gearing, or saved presets.
+
+While enabled, Front peak grip and Rear peak grip independently adjust the
+road peak coefficient from 0.50 to 2.50 in 0.05 steps. Use the minus/plus
+buttons or Left/Right. RESET or Enter/A returns only that axle to 1.15.
+Sliding and off-road coefficients stay at their Drift defaults.
+
+The override is temporary. Toggle it off or switch cars to restore the prior
+settings. If the stock suspension calibration left the Drift lock behind
+while the loss multiplier returned to stock, OFF uses the model's original
+lock. The button refuses shared or unrecognized handling data.
+
+**Alpha limitation:** activation and restoration require recognizable road
+traction references on all four wheels. If F6 reports unavailable wheel
+data or cannot restore steering, move fully onto paved road and retry
+before switching vehicles. This was observed on a Riata with mixed wheel
+contacts.
+
 ## Optional phone and F6 ownership (v0.8.3-alpha.1)
 
 F6 and the optional phone retain one shared command queue. The phone receives

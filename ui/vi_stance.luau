@@ -171,12 +171,18 @@ local carRows = {
 for i,row in ipairs(carRows) do row.valueIndex=i end
 local bikeRows = {carRows[1],carRows[4],carRows[5],carRows[6],carRows[9],carRows[10]}
 local rows = carRows
-local actions = {
+local profileActions = {
     {label = "Save profile", command = "save"},
     {label = "Reload profile", command = "load"},
     {label = "Reset all", command = "reset"},
     {label = "Delete profile", command = "erase"},
 }
+local carActions = table.clone(profileActions)
+table.insert(carActions, {label = "Drift mode", command = "drift_steering"})
+local driftActions = table.clone(carActions)
+table.insert(driftActions, {label = "Front peak grip", key = "front_grip", axle = 1})
+table.insert(driftActions, {label = "Rear peak grip", key = "rear_grip", axle = 2})
+local actions = carActions
 local staticActions = {
     "air_apply_1", "air_save_1", "air_bind_1", "air_unbind_1",
     "air_apply_2", "air_save_2", "air_bind_2", "air_unbind_2",
@@ -233,7 +239,9 @@ local function snapshot()
         pointer = {flags = buffer.readu32(bytes, 392), x = buffer.readi32(bytes, 396), y = buffer.readi32(bytes, 400),
             width = buffer.readi32(bytes, 404), height = buffer.readi32(bytes, 408), press = buffer.readu32(bytes, 412),
             release = buffer.readu32(bytes, 416), px = buffer.readi32(bytes, 420), py = buffer.readi32(bytes, 424), wheel = buffer.readi32(bytes, 428)},
-        air = air, bike = buffer.readu32(bytes,444)==2, online = bit32.band(flags, 1) ~= 0,
+        air = air, bike = buffer.readu32(bytes,444)==2, drift = buffer.readu32(bytes,448)==1,
+        grip = {buffer.readi32(bytes,452), buffer.readi32(bytes,456)},
+        online = bit32.band(flags, 1) ~= 0,
         selected = bit32.band(flags, 2) ~= 0,
         loaded = bit32.band(flags, 4) ~= 0,
         applied = bit32.band(flags, 8) ~= 0,
@@ -318,7 +326,8 @@ local function action(index)
         localMessage = "Press Delete profile again to remove the profile AND Airfit presets."
         return
     end
-    enqueue(actions[index].command)
+    local item = actions[index]
+    enqueue(item.key and item.key .. "_reset" or item.command)
     confirmDelete = false
 end
 
@@ -339,15 +348,25 @@ vise.on_tick(function(dt)
         state = latest
         local modeActions = if latest.air.rigid then staticActions else airfitActions
         local nextRows = if latest.bike then bikeRows else carRows
-        if airActions ~= modeActions or rows ~= nextRows then
+        local nextActions = if latest.bike then profileActions elseif latest.drift then driftActions else carActions
+        if airActions ~= modeActions or rows ~= nextRows or actions ~= nextActions then
             if rows ~= nextRows then
                 rows=nextRows
                 selected=1
                 repeats={}
                 scroll=0
                 pointerReady=false
+            elseif actions ~= nextActions then
+                if selected > #rows + #actions then
+                    selected += #nextActions - #actions
+                elseif selected > #rows + #nextActions then
+                    selected = #rows + #nextActions
+                end
+                repeats = {}
+                pointerReady = false
             end
             airActions = modeActions
+            actions = nextActions
             selectable = #rows + #actions + #airActions
             if selected > selectable then selected = selectable end
             confirmDelete = false
@@ -380,9 +399,10 @@ vise.on_tick(function(dt)
         elseif not state.air or state.air.capture == 0 then
             if repeatInput("UP", "DPAD_UP") then moveSelection(-1) end
             if repeatInput("DOWN", "DPAD_DOWN") then moveSelection(1) end
-            if selected <= #rows then
-                if repeatInput("LEFT", "DPAD_LEFT") then enqueue(rows[selected].key .. "_down") end
-                if repeatInput("RIGHT", "DPAD_RIGHT") then enqueue(rows[selected].key .. "_up") end
+            local edit = rows[selected] or actions[selected - #rows]
+            if edit and edit.key then
+                if repeatInput("LEFT", "DPAD_LEFT") then enqueue(edit.key .. "_down") end
+                if repeatInput("RIGHT", "DPAD_RIGHT") then enqueue(edit.key .. "_up") end
             end
             if vise.input.just_pressed("ENTER") or vise.input.pad_just_pressed("A") then
                 if selected <= #rows then enqueue(rows[selected].key .. "_reset")
@@ -422,6 +442,18 @@ local function rowText(index, row, value)
         return label .. string.rep(" ", math.clamp(math.floor((220 - left - right) / space), 1, 80)) .. value
     end
     return string.format("%s %-18s %8s", selected == index and ">" or " ", row.label, value)
+end
+
+local function drawAdjustment(i, row, value)
+    panel.push_color("text", selected == i and 0.35 or 0.90, selected == i and 0.87 or 0.93, 1, 1)
+    panel.text(rowText(i, row, value))
+    panel.same_line()
+    if panel.button("RESET##" .. row.key) then enqueue(row.key .. "_reset") end
+    panel.same_line()
+    if panel.button("-##" .. row.key) then enqueue(row.key .. "_down") end
+    panel.same_line()
+    if panel.button("+##" .. row.key) then enqueue(row.key .. "_up") end
+    panel.pop_color(1)
 end
 
 local function bindName(binding)
@@ -493,7 +525,7 @@ vise.ui.on_hud(function()
     panel.push_color("border", 0.14, 0.64, 0.83, 0.9)
     panel.push_color("button", 0.08, 0.19, 0.27, 1)
     panel.push_color("button_hover", 0.12, 0.42, 0.58, 1)
-    panel.window("VI-Stance 0.8.5-alpha.1", function()
+    panel.window("VI-Stance 0.8.6-alpha.1", function()
         if not state.online then panel.text("VI-Stance is not ready.")
         elseif not state.selected then panel.text("Get in a car or on a motorbike.")
         else
@@ -514,24 +546,25 @@ vise.ui.on_hud(function()
                 value = row.percent and string.format("%d%%", n) or
                     row.camber and string.format("%.1f deg", n / 10) or string.format("%d mm", n)
             end
-            panel.push_color("text", selected == i and 0.35 or 0.90, selected == i and 0.87 or 0.93, 1, 1)
-            panel.text(rowText(i, row, value))
-            panel.same_line()
-            if panel.button("RESET##" .. row.key) then enqueue(row.key .. "_reset") end
-            panel.same_line()
-            if panel.button("-##" .. row.key) then enqueue(row.key .. "_down") end
-            panel.same_line()
-            if panel.button("+##" .. row.key) then enqueue(row.key .. "_up") end
-            panel.pop_color(1)
+            drawAdjustment(i, row, value)
         end
         panel.separator()
         for i, item in ipairs(actions) do
+            if item.axle then
+                drawAdjustment(i + #rows, item, string.format("%.2f", state.grip[item.axle] / 100))
+                continue
+            end
             local label = item.label
+            if item.command == "drift_steering" then
+                panel.separator()
+                label ..= state.drift and ": ON" or ": OFF"
+            end
             if i == 4 and confirmDelete then label = "Confirm deletion" end
             if selected == i + #rows then label = "> " .. label end
             if panel.button(label .. "##action" .. tostring(i)) then action(i) end
-            if i < #actions then panel.same_line() end
+            if i < #profileActions then panel.same_line() end
         end
+        if state.drift then panel.text("Road grip: 0.50-2.50 | Step 0.05 | RESET: 1.15") end
         drawPresets()
         drawSuspensionMode()
         if localMessage ~= "" then panel.text(localMessage)

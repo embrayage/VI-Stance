@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.8.6-alpha.1 — Drift mode and independent axle grip
+
+- Add a temporary Drift mode in F6 for supported four-wheel cars, with
+  Vectre-derived steering lock, traction bias, low-speed loss and road
+  and off-road grip. No changes to the engine, gearbox or suspension.
+- Show independent front and rear road peak grip controls only while
+  Drift is on. Adjust in 0.05 steps from 0.50 to 2.50; RESET sets 1.15.
+- Restore prior tuning on deactivation, including a model-specific
+  correction for residual Drift steering after a stock shop calibration.
+- Keep Drift out of profiles, Airfit presets, Static and the phone app.
+- Add offline tests for private wheel data, linked axles, restoration,
+  conflicting changes, car selection and the F6 interface.
+- Known limitation: mixed or off-road wheel contacts can prevent Drift
+  activation or restoration. Retry with all four wheels on paved road.
+
 ## v0.8.5-alpha.1 — Motorbike suspension, Airfit and Static
 
 - Adjust front and rear ride height independently on supported motorbikes,

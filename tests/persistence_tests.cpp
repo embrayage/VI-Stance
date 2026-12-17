@@ -113,6 +113,8 @@ void make_car(std::uint64_t handle,std::uint64_t model,const char* plate) {
 void step() {on_tick(nullptr,0.5);}
 }
 namespace vi_stance {
+std::optional<SteeringSample> inspect_steering(const VehicleObservation&) noexcept {return {};}
+bool replace_steering(const SteeringSample&,SteeringCalibration) noexcept {return false;}
 bool initialize_geometry_backend(std::string&) noexcept {return false;}
 bool observe_vehicle(vise::NativeHandle handle,VehicleObservation& out,bool) noexcept {
     const auto it=cars.find(handle.lo);

@@ -23,6 +23,8 @@ struct UiState {
     bool online=true,selected{},loaded{},applied{},input_locked{};
     std::uint64_t generation{},model{};
     std::uint32_t wheel_count{};
+    bool drift_steering{};
+    std::array<int,2> drift_grip_hundredths{};
     Profile values{};
     std::string plate,feedback;
     std::array<std::uint32_t,4> visual_stats{};

@@ -33,10 +33,10 @@ vise_status_t VISE_CALL native(void*,uint64_t hash,vise_native_ctx_v1* ctx){
     else if(hash==vise::natives::VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING)ctx->returns[0]=engine_running;
     return VISE_OK;
 }
-int VISE_CALL begin(void*,const char* title,float,float,float,float,uint32_t){check(std::string(title)=="VI-Stance 0.8.5-alpha.1","Wrong window title");++windows;return 1;}
+int VISE_CALL begin(void*,const char* title,float,float,float,float,uint32_t){check(std::string(title)=="VI-Stance 0.8.6-alpha.1","Wrong window title");++windows;return 1;}
 void VISE_CALL end(void*){}
 void VISE_CALL text(void*,const char* value){labels.emplace_back(value);}
-int VISE_CALL button(void*,const char* label){++buttons;if(press==label){press.clear();return 1;}return 0;}
+int VISE_CALL button(void*,const char* label){++buttons;labels.emplace_back(label);if(press==label){press.clear();return 1;}return 0;}
 int VISE_CALL checkbox(void*,const char* label,int* value){if(press==label){press.clear();*value=!*value;return 1;}return 0;}
 int VISE_CALL sliderf(void*,const char*,float*,float,float){return 0;}
 int VISE_CALL slideri(void*,const char*,int*,int,int){return 0;}
@@ -57,6 +57,16 @@ struct TemporaryDirectory {
 };
 }
 namespace vi_stance {
+constexpr SteeringCalibration stock_fr36{{.72f,1.f/.72f},.82f,.4975f,
+    {Grip{1.85f,1.5f,0,0},Grip{1.75f,1.42f,0,0}}};
+SteeringCalibration simulated_lock=stock_fr36;
+std::optional<SteeringSample> inspect_steering(const VehicleObservation& car) noexcept {
+    return SteeringSample{{car.address,1,2,3,4,{5,6}},simulated_lock,stock_fr36};
+}
+bool replace_steering(const SteeringSample& current,SteeringCalibration desired) noexcept {
+    if(current.live!=simulated_lock)return false;
+    simulated_lock=desired;return true;
+}
 bool initialize_geometry_backend(std::string&) noexcept {return false;}
 bool observe_vehicle(vise::NativeHandle h,VehicleObservation& out,bool) noexcept {
     if(!h.lo || h.lo>3)return false;
@@ -131,6 +141,39 @@ int wmain(int argc,wchar_t** argv){
         on_tick(nullptr,0.05);check(g.input.active(GetTickCount64()),"Open UI did not acquire the gameplay lease");
         const auto contains=[&](const std::string& needle){for(const auto& l:labels)if(l.find(needle)!=std::string::npos)return true;return false;};
         check(contains("UI CAR A") && contains("-1.0 deg"),"UI did not read the backend snapshot");
+        const auto initial_lock=simulated_lock;
+        const auto initial_profile=car_values[1];
+        check(!contains("Front peak grip") && !contains("Rear peak grip"),"Grip rows shown with Drift off");
+        execute(Command::RearGripDown);
+        check(simulated_lock==initial_lock,"Grip edited with Drift off");
+        press="Drift mode: OFF##action5";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        lua_tick(lua_user,.05);labels.clear();dispatch(0);
+        check(contains("Drift mode: ON") && contains("Front peak grip") && contains("Rear peak grip") && simulated_lock==drift_calibration &&
+              car_values[1]==initial_profile,"Steering button failed or edited stance");
+        const auto click_grip=[&](const char* command){
+            press=command;dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+            lua_tick(lua_user,.05);labels.clear();dispatch(0);
+        };
+        click_grip("+##front_grip");
+        click_grip("-##rear_grip");
+        auto modified=drift_calibration;modified.grip[0].peak=1.20f;modified.grip[1].peak=1.10f;
+        check(simulated_lock==modified && contains("1.20") && contains("1.10"),"Independent axle adjustments failed");
+        click_grip("RESET##front_grip");modified.grip[0].peak=1.15f;
+        check(simulated_lock==modified,"Front grip reset changed rear");
+        for(int i=0;i<60;++i){execute(Command::FrontGripUp);execute(Command::RearGripDown);}
+        check(g.steering.peak(0)==250 && g.steering.peak(1)==50,"Grip bounds failed");
+        press="Drift mode: ON##action5";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        lua_tick(lua_user,.05);labels.clear();dispatch(0);
+        check(!contains("Front peak grip") && !contains("Rear peak grip"),"Grip rows remained after OFF");
+        check(simulated_lock==initial_lock && car_values[1]==initial_profile,"Steering restore changed stance");
+        simulated_lock.lock=drift_calibration.lock;
+        execute(Command::DriftSteering);execute(Command::DriftSteering);
+        check(simulated_lock==stock_fr36,"Stale Mod Shop lock survived OFF");
+        execute(Command::DriftSteering);simulated_lock.loss=.61f;
+        g.steering.reconcile(g.observation);
+        check(!g.steering.active() && simulated_lock.lock==initial_lock.lock && simulated_lock.loss==.61f,
+              "External loss edit overwritten or left unowned Drift steering");
+        simulated_lock=stock_fr36;
         press="+##front_camber";dispatch(0);lua_tick(lua_user,0.05);on_tick(nullptr,0.05);
         check(car_values[1]==Profile{-20,15,30,-10,-9,5},"Actual UI button did not deliver an isolated 0.1-degree command");
         lua_tick(lua_user,0.05);labels.clear();dispatch(0);check(contains("-0.9 deg"),"Acknowledged value did not return to the UI");
@@ -155,11 +198,16 @@ int wmain(int argc,wchar_t** argv){
         const auto air_saved=stance_of(car_values[1]);
         lua_tick(lua_user,.05);press="+##front_height";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
         lua_tick(lua_user,.05);press="Apply 1##air_apply_1";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        lua_tick(lua_user,.05);press="Drift mode: OFF##action5";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        check(g.steering.active() && g.air.transition.active(),"Drift interrupted a running Airfit transition");
         for(int i=0;i<45;++i){lua_tick(lua_user,.05);on_tick(nullptr,.05);dispatch(0);}
         check(stance_of(car_values[1])==air_saved && !g.air.transition.active(),"UI Apply Preset failed to animate to its endpoint");
         lua_tick(lua_user,.05);press="[ ] Static##air_mode_static";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
         lua_tick(lua_user,.05);labels.clear();dispatch(0);
         check(g.air.config.static_slot==0 && contains("STATIC / Preset 1") && !contains("Automatic stop"),"F6 Static mode did not replace Airfit controls");
+        press="Drift mode: ON##action5";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        check(simulated_lock==initial_lock && g.geometry.rigid && g.air.config.static_slot==0 &&
+              g.air_store->load({123,"UI CAR A"}).presets[0].values==air_saved,"Drift changed Static or a saved preset");
         const auto presets=std::find(labels.begin(),labels.end(),"PRESETS");
         const auto mode=std::find(labels.begin(),labels.end(),"SUSPENSION MODE");
         check(std::find(labels.begin(),labels.end(),"REAR")<presets && presets<mode && mode!=labels.end(),"Wrong F6 section order");
@@ -185,14 +233,19 @@ int wmain(int argc,wchar_t** argv){
         lua_tick(lua_user,.05);labels.clear();dispatch(0);
         check(contains("State: Parked (engine off)"),"UI did not display the real engine-off automatic state");
         engine_running=true;on_tick(nullptr,.05);
+        const SteeringCalibration other_tune{{.69f,1.f/.69f},.45f};
+        simulated_lock=other_tune;
+        execute(Command::DriftSteering);
+        check(g.steering.active() && simulated_lock==drift_calibration,"Steering did not enable on another tune");
         lua_tick(lua_user,0.05);
         press="-##front_height";dispatch(0);lua_tick(lua_user,0.05);occupied=2;on_tick(nullptr,0.5);
+        check(!g.steering.active() && simulated_lock==other_tune,"Steering leaked or wrong baseline restored on selection change");
         check(car_values[2]==Profile{} && g.feedback.find("ignored")!=std::string::npos,"UI command leaked across a car change");
         lua_tick(lua_user,0.05);
         press="Save profile##action1";dispatch(0);lua_tick(lua_user,0.05);on_tick(nullptr,0.05);
         check(g.store->load({123,"UI CAR B"})==Profile{},"Dedicated UI Save failed");
         occupied=3;on_tick(nullptr,.5);lua_tick(lua_user,.05);labels.clear();dispatch(0);
-        check(contains("Motorbike:") && contains("Rear ride height") && !contains("Front camber") &&
+        check(contains("Motorbike:") && !contains("Drift mode:") && contains("Rear ride height") && !contains("Front camber") &&
               !contains("Rear track") && contains("Rear wheel width"),"Bike F6 rows incorrect");
         press="+##rear_height";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
         check(car_values[3].rear_height_mm==5 && !car_values[3].front_height_mm,"Bike rear height routed to wrong wheel");
@@ -211,7 +264,7 @@ int wmain(int argc,wchar_t** argv){
         };
         g.pending.front_height_mm=25;apply_pending();publish_ui();drawn.clear();
         pointer_frame(3,0,0,0,0,0,0);
-        check(drawn.contains("Save profile") && drawn.contains("VI-Stance 0.8.5-alpha.1"),"Independent HUD did not render buttons/title");
+        check(drawn.contains("Save profile") && drawn.contains("VI-Stance 0.8.6-alpha.1"),"Independent HUD did not render buttons/title");
         const auto [sx,sy]=drawn.at("Save profile");
         pointer_frame(11,sx+2,sy+2,1,0,sx+2,sy+2);
         pointer_frame(3,sx+2,sy+2,1,1,sx+2,sy+2);

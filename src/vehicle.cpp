@@ -1,6 +1,7 @@
 // Plate lookup adapted from VISE scarlett_runtime.cpp (MIT, letilav0/VISE).
 // Geometry observations are not evidence that a field can safely be written.
 #include "vi_stance/vehicle.hpp"
+#include "vi_stance/steering.hpp"
 #include "vi_stance/visual_scale.hpp"
 #include "vi_stance/geometry_math.hpp"
 #define WIN32_LEAN_AND_MEAN
@@ -133,6 +134,80 @@ bool observe_raw(std::uintptr_t base, const vise::NativeHandle* handle, RawObser
 }
 } // namespace
 
+
+std::optional<SteeringSample> inspect_steering(const VehicleObservation& car) noexcept {
+    return read_steering(car,image(),[](auto address,auto& out){return read(address,out);});
+}
+namespace {
+struct GripEdit {
+    std::uintptr_t address;
+    LONG64 before,after;
+    bool wide;
+};
+bool exchange_field(GripEdit edit) noexcept {
+    __try {
+        if(edit.wide)return InterlockedCompareExchange64(reinterpret_cast<volatile LONG64*>(edit.address),
+            edit.after,edit.before)==edit.before;
+        return InterlockedCompareExchange(reinterpret_cast<volatile LONG*>(edit.address),
+            static_cast<LONG>(edit.after),static_cast<LONG>(edit.before))==edit.before;
+    } __except(EXCEPTION_EXECUTE_HANDLER) {return false;}
+}
+}
+bool replace_steering(const SteeringSample& current,SteeringCalibration desired) noexcept {
+    const auto& t=current.target;
+    const auto part=t.part;
+    if(!part || (part&7) || part==current.target.model_part || !current.live.valid() || !desired.valid())return false;
+    // Two axle records or one record and two non-owning rear peak references.
+    // Never edit the original model, the tire type or the suspension.
+    std::array<GripEdit,11> edits{};
+    std::size_t count=0;
+    const auto add=[&](std::uintptr_t address,auto from,auto to){
+        using Bits=std::conditional_t<sizeof(from)==8,LONG64,LONG>;
+        edits[count++]={address,std::bit_cast<Bits>(from),std::bit_cast<Bits>(to),sizeof(from)==8};
+    };
+    add(part+8,current.live.lock,desired.lock);
+    add(part+0x108,current.live.loss,desired.loss);
+    add(part+0x100,current.live.bias,desired.bias);
+    for(unsigned i=0;i<(t.linked()?1u:2u);++i){
+        const auto address=t.axles[i];
+        if(!address || (address&3))return false;
+        const auto& from=current.live.grip[i];const auto& to=desired.grip[i];
+        add(address+0x24,from.peak,to.peak);
+        add(address+0x28,from.sliding,to.sliding);
+        add(address+0x2c,from.off_peak,to.off_peak);
+        add(address+0x30,from.off_sliding,to.off_sliding);
+    }
+    if(t.linked()){
+        auto rear=desired.grip[1];rear.peak=desired.grip[0].peak;
+        if(rear!=desired.grip[0])return false;
+        const auto ref=desired.grip[0].peak==desired.grip[1].peak?t.axles[0]+0x24:rear_peak_address(desired.grip[1].peak);
+        if(!ref || !current.rear_ref)return false;
+        for(const auto wheel:t.rear_wheels){
+            if(!wheel || (wheel&7))return false;
+            add(wheel+0xaf0,current.rear_ref,ref);
+        }
+    }
+    std::uintptr_t data{};std::uint16_t size{};std::uint32_t entity{};
+    if(!read(t.car+0x9c,entity) || entity!=t.entity ||
+       !read(part+0x1f8,data) || data!=std::min(t.axles[0],t.axles[1]) ||
+       !read(part+0x200,size) || size!=(t.linked()?1:2))return false;
+    for(const auto wheel:t.rear_wheels){
+        std::uintptr_t owner{},handling{},axle{};
+        if(!read(wheel+0x1160,owner) || owner!=t.car || !read(wheel+0x1170,handling) ||
+           handling!=part || !read(wheel+0x1178,axle) || axle!=t.axles[1])return false;
+    }
+    for(std::size_t i=0;i<count;++i){
+        if(exchange_field(edits[i]))continue;
+        // A live edit raced us. Roll back only values that are still ours.
+        while(i){
+            auto edit=edits[--i];
+            if(edit.before==edit.after)continue;
+            std::swap(edit.before,edit.after);exchange_field(edit);
+        }
+        return false;
+    }
+    return true;
+}
 
 bool observe_vehicle(vise::NativeHandle handle, VehicleObservation& out, bool capture_wheels) noexcept {
     try {

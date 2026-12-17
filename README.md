@@ -1,12 +1,25 @@
 # VI-Stance
 
-## v0.8.5-alpha.1 — Motorbike suspension, Airfit and Static
+## v0.8.6-alpha.1 — Drift mode and independent axle grip
 
-**[Download the Windows x64 ZIP](https://github.com/embrayage/VI-Stance/releases/download/v0.8.5-alpha.1/VI-Stance-v0.8.5-alpha.1-windows-x64.zip)**.
+**[Download the Windows x64 ZIP](https://github.com/embrayage/VI-Stance/releases/download/v0.8.6-alpha.1/VI-Stance-v0.8.6-alpha.1-windows-x64.zip)**.
 One archive includes the plugin, F6 panel, Stance phone app and matching car
 and rim pictures. Extract both folders beside the runner executable. To install
 only F6 on a fresh setup, extract just `plugins/`. See [phone setup](#phone-app-optional)
 for requirements and how to disable a previously installed app.
+
+Open **F6** in a supported four-wheel car and toggle **Drift mode** below
+the profile buttons. This temporary setting uses steering and traction
+values measured on a Drift-equipped Vectre. Adjust **Front peak grip**
+and **Rear peak grip** independently (0.50 to 2.50, step 0.05). RESET
+returns just that axle to 1.15. Drift is separate from Airfit, Static,
+saved profiles and the phone controls.
+
+**Known limitation:** if a wheel is using off-road traction data, Drift
+can report that wheel data is unavailable. Try again with all four wheels
+on paved road. See [Drift mode](docs/ui.md#drift-mode-f6-cars-only).
+
+## v0.8.5-alpha.1 — Motorbike suspension, Airfit and Static
 
 For two-wheel vehicles, F6 and the phone now offer independent front and
 rear ride height, diameter and tire width. Airfit presets recall the two
@@ -138,7 +151,7 @@ The current bootstrap uses the standard `plugins/` and `scripts/` runner layout.
 2. If you installed v0.5's modified menu, **restore the official VISE Menu**
    from VISE's own release or your original backup. Keep its personal settings.
 3. Install VISE's official Luau plugin and enable the settings above.
-4. Extract `VI-Stance-v0.8.5-alpha.1-windows-x64.zip` into the runner executable
+4. Extract `VI-Stance-v0.8.6-alpha.1-windows-x64.zip` into the runner executable
    directory, normally `Larp/bin/`.
 5. Launch normally and press **F6** to open VI-Stance.
 
