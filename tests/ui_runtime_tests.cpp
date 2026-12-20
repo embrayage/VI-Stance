@@ -16,8 +16,12 @@ unsigned windows{},buttons{},lines{};
 int color_depth{};
 std::map<std::string,std::pair<int,int>> drawn;
 std::uint64_t occupied=1;
+constexpr std::uint64_t schafter=0xfc18bb001eeeab2fULL;
+constexpr std::uint64_t penumbra=0xab82b7e169e2278eULL;
+constexpr std::uint64_t sanchez=0x10d323d555ac74dbULL;
+std::uint64_t driver_ped=999;
 bool engine_running=true;
-std::array<Profile,4> car_values{};
+std::array<Profile,5> car_values{};
 void check(bool value,const char* why){if(!value)throw std::runtime_error(why);}
 void VISE_CALL logger(void*,vise_log_level_t level,vise_str_view_t s){
     const std::string text(s.data,s.len);messages.push_back(text);
@@ -30,10 +34,11 @@ vise_status_t VISE_CALL native(void*,uint64_t hash,vise_native_ctx_v1* ctx){
     ctx->return_count=2;ctx->returns[0]=ctx->returns[1]=0;
     if(hash==vise::natives::PLAYER::PLAYER_PED_ID || hash==vise::natives::PLAYER::GET_PLAYER_PED)ctx->returns[0]=999;
     else if(hash==vise::natives::PED::GET_VEHICLE_PED_IS_USING)ctx->returns[0]=occupied;
+    else if(hash==vise::natives::VEHICLE::GET_DRIVER_OF_VEHICLE)ctx->returns[0]=driver_ped;
     else if(hash==vise::natives::VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING)ctx->returns[0]=engine_running;
     return VISE_OK;
 }
-int VISE_CALL begin(void*,const char* title,float,float,float,float,uint32_t){check(std::string(title)=="VI-Stance 0.8.6-alpha.1","Wrong window title");++windows;return 1;}
+int VISE_CALL begin(void*,const char* title,float,float,float,float,uint32_t){check(std::string(title)=="VI-Stance 0.8.7-alpha.1","Wrong window title");++windows;return 1;}
 void VISE_CALL end(void*){}
 void VISE_CALL text(void*,const char* value){labels.emplace_back(value);}
 int VISE_CALL button(void*,const char* label){++buttons;labels.emplace_back(label);if(press==label){press.clear();return 1;}return 0;}
@@ -57,6 +62,18 @@ struct TemporaryDirectory {
 };
 }
 namespace vi_stance {
+ShopWords test_words=military_bits;
+auto& shop_tags=test_words[3];
+auto& shop_paint=test_words[8];
+std::optional<ShopSample> inspect_shop(vise::NativeHandle h) noexcept {
+    ShopTarget t{};t.vehicle=h.lo;t.entity=static_cast<std::uint32_t>(h.lo);
+    t.model=patriot_model;t.suv_layout=true;t.kit_tags=64;
+    return ShopSample{t,test_words};
+}
+bool change_shop(const ShopTarget&,const ShopWords& clear,const ShopWords& set) noexcept {
+    for(unsigned i=0;i<9;++i)test_words[i]=(test_words[i]&~clear[i])|set[i];
+    return true;
+}
 constexpr SteeringCalibration stock_fr36{{.72f,1.f/.72f},.82f,.4975f,
     {Grip{1.85f,1.5f,0,0},Grip{1.75f,1.42f,0,0}}};
 SteeringCalibration simulated_lock=stock_fr36;
@@ -69,9 +86,11 @@ bool replace_steering(const SteeringSample& current,SteeringCalibration desired)
 }
 bool initialize_geometry_backend(std::string&) noexcept {return false;}
 bool observe_vehicle(vise::NativeHandle h,VehicleObservation& out,bool) noexcept {
-    if(!h.lo || h.lo>3)return false;
+    if(!h.lo || h.lo>4)return false;
     out={};out.handle=h;out.address=static_cast<std::uintptr_t>(h.lo*4096);out.component=out.address+100;
-    out.model=123;out.plate=h.lo==1?"UI CAR A":h.lo==2?"UI CAR B":"BIKE";out.wheel_count=h.lo==3?2:4;return true;
+    out.model=h.lo==3?sanchez:h.lo==4?penumbra:schafter;out.plate=h.lo==1?"UI CAR A":h.lo==2?"UI CAR B":"BIKE";out.wheel_count=h.lo==3?2:4;
+    if(h.lo==4){out.plate="TEST 01";out.personal_key=0x123400100001ULL;}
+    return true;
 }
 bool geometry_bindings_verified() noexcept{return true;}
 bool read_suspension_sample(const GeometryBinding&,SuspensionSample&,std::array<float,4>&) noexcept{return false;}
@@ -110,13 +129,13 @@ int wmain(int argc,wchar_t** argv){
             }
         }
         g.home=home;g.store=std::make_unique<ProfileStore>(home/"profiles");g.air_store=std::make_unique<AirfitStore>(home/"airlift");g.ui.start(home);
-        // Official VISE 0.5 extends ABI 1.x by appending optional callbacks.
+        // VISE through 0.9.1 extends ABI 1.x by appending optional callbacks.
         // Advertise a sufficiently sized, zero-initialized tail and only the
         // capabilities this headless host actually implements. Production SDK
         // stays ABI 1.1 so the plugin remains usable with older official hosts.
         struct HostFixture {vise_host_api_v1 api{};std::array<void*,64> optional{};} fixture_host;
         static_assert(offsetof(HostFixture,optional)==sizeof(vise_host_api_v1));
-        auto& host=fixture_host.api;host.size=sizeof(fixture_host);host.abi_major=VISE_ABI_MAJOR;host.abi_minor=6;
+        auto& host=fixture_host.api;host.size=sizeof(fixture_host);host.abi_major=VISE_ABI_MAJOR;host.abi_minor=10;
         host.log=logger;host.query_capability=capability;host.register_tick=reg;host.unregister_tick=unreg;host.invoke_native=native;
         g.host=&host;on_tick(nullptr,0.5);check(g.identity.has_value(),"Initial C++ car selection");
         g.pending={-20,15,30,-10,-10,5};apply_pending();publish_ui();
@@ -140,9 +159,32 @@ int wmain(int argc,wchar_t** argv){
         check(windows==1 && buttons>=54 && lines>=30 && color_depth==0,"UI failed to render ten control rows and profile actions");
         on_tick(nullptr,0.05);check(g.input.active(GetTickCount64()),"Open UI did not acquire the gameplay lease");
         const auto contains=[&](const std::string& needle){for(const auto& l:labels)if(l.find(needle)!=std::string::npos)return true;return false;};
-        check(contains("UI CAR A") && contains("-1.0 deg"),"UI did not read the backend snapshot");
+        check(contains("Benefactor Schafter S") && !contains("UI CAR A") && !contains("Vehicle:") && contains("-1.0 deg"),"UI did not read the backend snapshot");
         const auto initial_lock=simulated_lock;
         const auto initial_profile=car_values[1];
+        shop_tags=0x8004;shop_paint=0x80;test_words[7]=pv_bit;
+        press="Shop access: OFF##shop";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        lua_tick(lua_user,.05);labels.clear();dispatch(0);
+        check(g.shop.enabled && shop_tags==4 && shop_paint==0x80 && contains("PV cleared: vehicle + kit") && test_words[7]==0 &&
+              initial_profile==car_values[1],"Shop toggle changed unrelated state or did not reach vehicle");
+        check(contains("Patriot SUV tags: OFF"),"Missing separate SUV action");
+        press="Patriot SUV tags: OFF##shop_suv";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        lua_tick(lua_user,.05);labels.clear();dispatch(0);
+        check(g.shop.suv_active && contains("Patriot SUV tags: ON") && test_words[0]==0 &&
+              test_words[1]==suv_bits[1] && test_words[7]==suv_bits[7],"SUV trial did not cover both tag sets");
+        press="Patriot SUV tags: ON##shop_suv";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        check(!g.shop.suv_active && test_words[0]==military_bits[0] && shop_tags==4 && test_words[7]==0,
+              "SUV off restored the wrong flags");
+        test_words[7]=pv_bit;on_tick(nullptr,.5);
+        check(test_words[7]==0 && g.shop.kit(),"Kit refresh reintroduced the block");
+        driver_ped=8;on_tick(nullptr,.5);
+        check(shop_tags==0x8004 && test_words[7]==pv_bit && g.shop.status==ShopStatus::Waiting,"Shop access affected another driver");
+        driver_ped=999;shop_paint=0x180;on_tick(nullptr,.5);
+        check(shop_tags==4 && shop_paint==0x80 && g.shop.status==ShopStatus::Both,"Shop re-entry failed");
+        shop_tags|=8;
+        press="Shop access: ON##shop";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        check(!g.shop.enabled && shop_tags==0x800c && shop_paint==0x180,"Shop toggle did not restore original bits");
+        lua_tick(lua_user,.05);labels.clear();dispatch(0);
         check(!contains("Front peak grip") && !contains("Rear peak grip"),"Grip rows shown with Drift off");
         execute(Command::RearGripDown);
         check(simulated_lock==initial_lock,"Grip edited with Drift off");
@@ -188,13 +230,13 @@ int wmain(int argc,wchar_t** argv){
         lua_tick(lua_user,0.05);labels.clear();dispatch(0);
         check(contains("Front diameter") && contains("Front wheel width") && contains("99%"),"UI dimension labels/percent values are missing");
         press="Save profile##action1";dispatch(0);lua_tick(lua_user,0.05);on_tick(nullptr,0.05);
-        check(g.store->load({123,"UI CAR A"})==car_values[1],"UI Save did not persist wheel dimensions");
+        check(g.store->load({schafter,"UI CAR A"})==car_values[1],"UI Save did not persist wheel dimensions");
         lua_tick(lua_user,0.05);press="+##rear_wheel_width";dispatch(0);lua_tick(lua_user,0.05);on_tick(nullptr,0.05);
         check(car_values[1].rear_wheel_width_percent==100,"Wheel-width edit before reload failed");
         lua_tick(lua_user,0.05);press="Reload profile##action2";dispatch(0);lua_tick(lua_user,0.05);on_tick(nullptr,0.05);
         check(car_values[1].rear_wheel_width_percent==99,"UI Reload lost the saved wheel width");
         lua_tick(lua_user,0.05);press="Save Preset 1##air_save_1";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
-        check(g.air_store->load({123,"UI CAR A"}).presets[0].saved,"UI Save Preset did not persist");
+        check(g.air_store->load({schafter,"UI CAR A"}).presets[0].saved,"UI Save Preset did not persist");
         const auto air_saved=stance_of(car_values[1]);
         lua_tick(lua_user,.05);press="+##front_height";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
         lua_tick(lua_user,.05);press="Apply 1##air_apply_1";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
@@ -207,28 +249,28 @@ int wmain(int argc,wchar_t** argv){
         check(g.air.config.static_slot==0 && contains("STATIC / Preset 1") && !contains("Automatic stop"),"F6 Static mode did not replace Airfit controls");
         press="Drift mode: ON##action5";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
         check(simulated_lock==initial_lock && g.geometry.rigid && g.air.config.static_slot==0 &&
-              g.air_store->load({123,"UI CAR A"}).presets[0].values==air_saved,"Drift changed Static or a saved preset");
+              g.air_store->load({schafter,"UI CAR A"}).presets[0].values==air_saved,"Drift changed Static or a saved preset");
         const auto presets=std::find(labels.begin(),labels.end(),"PRESETS");
         const auto mode=std::find(labels.begin(),labels.end(),"SUSPENSION MODE");
         check(std::find(labels.begin(),labels.end(),"REAR")<presets && presets<mode && mode!=labels.end(),"Wrong F6 section order");
         press="+##front_height";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
         check(car_values[1].front_height_mm==air_saved[0]+5,"Static blocked F6 ride height adjustment");
         lua_tick(lua_user,.05);press="Save Preset 3##air_save_3";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
-        check(g.air_store->load({123,"UI CAR A"}).presets[2].values[0]==air_saved[0]+5,"Static F6 save failed");
+        check(g.air_store->load({schafter,"UI CAR A"}).presets[2].values[0]==air_saved[0]+5,"Static F6 save failed");
         lua_tick(lua_user,.05);press="Apply 1##air_apply_1";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
         check(stance_of(car_values[1])==air_saved && g.geometry.rigid,"F6 recall did not retain rigid mode");
         press="[ ] Airfit##air_mode_airfit";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
         check(!g.air.config.is_static(),"F6 failed to return to Airfit");
         lua_tick(lua_user,.05);press="[ ] Rear first##air_order_rear";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
-        check(g.air.config.order==AirOrder::RearFirst && g.air_store->load({123,"UI CAR A"}).order==AirOrder::RearFirst,"UI transition selector was not saved");
+        check(g.air.config.order==AirOrder::RearFirst && g.air_store->load({schafter,"UI CAR A"}).order==AirOrder::RearFirst,"UI transition selector was not saved");
         lua_tick(lua_user,.05);press="Bind: Unbound##air_bind_1";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
         check(g.air_capture==0,"UI did not start global key capture");
         air_command("air_bind_cancel");publish_ui();
         lua_tick(lua_user,.05);press="Save Preset 2##air_save_2";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
         lua_tick(lua_user,.05);press="Automatic stop / moving / parked##air_auto";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
-        check(g.air.config.automatic && g.air_store->load({123,"UI CAR A"}).automatic,"Actual UI automatic checkbox did not persist");
+        check(g.air.config.automatic && g.air_store->load({schafter,"UI CAR A"}).automatic,"Actual UI automatic checkbox did not persist");
         lua_tick(lua_user,.05);press="Parked: Off##air_parked";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
-        check(g.air.config.parked==0 && g.air_store->load({123,"UI CAR A"}).parked==0,"Actual UI Parked selector was not saved");
+        check(g.air.config.parked==0 && g.air_store->load({schafter,"UI CAR A"}).parked==0,"Actual UI Parked selector was not saved");
         engine_running=false;for(int i=0;i<11;++i)on_tick(nullptr,.05);
         lua_tick(lua_user,.05);labels.clear();dispatch(0);
         check(contains("State: Parked (engine off)"),"UI did not display the real engine-off automatic state");
@@ -243,9 +285,16 @@ int wmain(int argc,wchar_t** argv){
         check(car_values[2]==Profile{} && g.feedback.find("ignored")!=std::string::npos,"UI command leaked across a car change");
         lua_tick(lua_user,0.05);
         press="Save profile##action1";dispatch(0);lua_tick(lua_user,0.05);on_tick(nullptr,0.05);
-        check(g.store->load({123,"UI CAR B"})==Profile{},"Dedicated UI Save failed");
+        check(g.store->load({schafter,"UI CAR B"})==Profile{},"Dedicated UI Save failed");
+        occupied=4;on_tick(nullptr,.5);lua_tick(lua_user,.05);labels.clear();dispatch(0);
+        check(contains("Maibatsu Penumbra FF") && !contains("Personal car:") && !contains("TEST 01") && !contains("Benefactor Schafter S"),
+              "Personal car appeared unselected in F6");
+        press="+##front_height";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        lua_tick(lua_user,.05);press="Save profile##action1";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        check(g.store->load({penumbra,"",0x123400100001ULL})==Profile{5,0,0,0} && !g.store->load({penumbra,"TEST 01"}),
+              "F6 wrote personal profile to display plate");
         occupied=3;on_tick(nullptr,.5);lua_tick(lua_user,.05);labels.clear();dispatch(0);
-        check(contains("Motorbike:") && !contains("Drift mode:") && contains("Rear ride height") && !contains("Front camber") &&
+        check(contains("Maibatsu Sanchez") && !contains("Motorbike:") && !contains("Drift mode:") && contains("Rear ride height") && !contains("Front camber") &&
               !contains("Rear track") && contains("Rear wheel width"),"Bike F6 rows incorrect");
         press="+##rear_height";dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
         check(car_values[3].rear_height_mm==5 && !car_values[3].front_height_mm,"Bike rear height routed to wrong wheel");
@@ -264,23 +313,25 @@ int wmain(int argc,wchar_t** argv){
         };
         g.pending.front_height_mm=25;apply_pending();publish_ui();drawn.clear();
         pointer_frame(3,0,0,0,0,0,0);
-        check(drawn.contains("Save profile") && drawn.contains("VI-Stance 0.8.6-alpha.1"),"Independent HUD did not render buttons/title");
+        check(drawn.contains("Save profile") && drawn.contains("VI-Stance 0.8.7-alpha.1"),"Independent HUD did not render buttons/title");
         const auto [sx,sy]=drawn.at("Save profile");
         pointer_frame(11,sx+2,sy+2,1,0,sx+2,sy+2);
         pointer_frame(3,sx+2,sy+2,1,1,sx+2,sy+2);
         dispatch(0);lua_tick(lua_user,.05);on_tick(nullptr,.05);
-        check(g.store->load({123,"UI CAR B"})->front_height_mm==25,"Independent HUD mouse click did not save the profile");
+        check(g.store->load({schafter,"UI CAR B"})->front_height_mm==25,"Independent HUD mouse click did not save the profile");
         g.pending.front_height_mm=30;apply_pending();publish_ui();
         pointer_frame(7,sx+2,sy+2,2,2,sx+2,sy+2); // Ctrl: camera, never UI
         pointer_frame(3,sx+2,sy+2,2,2,sx+2,sy+2); // modifier released: no stale click
         pointer_frame(3,sx+2,sy+2,3,3,0,0); // drag in from outside: no click
         lua_tick(lua_user,.05);on_tick(nullptr,.05);
-        check(g.store->load({123,"UI CAR B"})->front_height_mm==25,"Camera/drag click leaked into the panel");
+        check(g.store->load({schafter,"UI CAR B"})->front_height_mm==25,"Camera/drag click leaked into the panel");
         pointer_frame(3,sx+2,sy+2,4,4,sx+2,sy+2);
         lua_tick(lua_user,.05);on_tick(nullptr,.05);
-        check(g.store->load({123,"UI CAR B"})->front_height_mm==30,"Pointer did not work after releasing Ctrl");
-        pointer_frame(3,50,100,4,4,sx+2,sy+2,0,540);drawn.clear();
-        pointer_frame(3,50,100,4,4,sx+2,sy+2,-2400,540);
+        check(g.store->load({schafter,"UI CAR B"})->front_height_mm==30,"Pointer did not work after releasing Ctrl");
+        check(drawn.contains("Benefactor Schafter S") && !drawn.contains("Vehicle: UI CAR B"),"Incorrect HUD model label");
+        check(sx>1300,"F6 not anchored at top right");
+        pointer_frame(3,sx,100,4,4,sx+2,sy+2,0,540);drawn.clear();
+        pointer_frame(3,sx,100,4,4,sx+2,sy+2,-2400,540);
         check(drawn.contains("Close"),"Wheel scrolling did not reach the bottom on a short window");
         publish_ui(); // return to the native-bridge headless fixture path
         lua_tick(lua_user,0.05);press="Close##stance";dispatch(0);lua_tick(lua_user,0.05);on_tick(nullptr,0.05);

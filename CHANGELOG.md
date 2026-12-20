@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.8.7-alpha.1 — F6 with Frame Generation and Shop access
+
+- F6 now falls back to native game sprites when no DX12 HUD callback arrives,
+  including VISE 0.9.1 frame generation safe mode. No VISE patches required.
+- Move the compact panel to the top right, align the cursor with the hitboxes
+  and display the vehicle name instead of the license plate.
+- Add an optional Shop access toggle for the driver's current vehicle and its
+  mod kit. The game still handles registration, pricing and available parts.
+- Keep the phone app in the combined ZIP, alongside Drift, Airfit and Static.
+
 ## v0.8.6-alpha.1 — Drift mode and independent axle grip
 
 - Add a temporary Drift mode in F6 for supported four-wheel cars, with

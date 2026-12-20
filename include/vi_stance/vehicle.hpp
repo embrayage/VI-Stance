@@ -25,6 +25,13 @@ struct VehicleObservation {
     std::string plate;
     std::uint32_t wheel_count{};
     std::array<WheelObservation, 4> wheels{};
+    std::uint64_t personal_key{};
+    VehicleIdentity identity() const {
+        return {model,personal_key?std::string{}:plate,personal_key};
+    }
+    bool same_identity(const VehicleObservation& other) const noexcept {
+        return model==other.model && personal_key==other.personal_key && (personal_key || plate==other.plate);
+    }
 };
 // Four-wheel cars (30,31,32,33) and motorbikes (front 30, rear 32).
 constexpr bool supported_wheel_count(std::uint32_t count) noexcept { return count==4 || count==2; }

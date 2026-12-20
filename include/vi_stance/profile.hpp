@@ -10,6 +10,7 @@ namespace vi_stance {
 struct VehicleIdentity {
     std::uint64_t model{};
     std::string plate;
+    std::uint64_t personal_key{}; // mutually exclusive with a physical plate
     bool operator==(const VehicleIdentity&) const = default;
 };
 
@@ -71,7 +72,7 @@ inline constexpr int kMaxWheelDiameterPercent = 120;
 inline constexpr int kMaxWheelWidthPercent = 150;
 
 // Only ASCII letters, digits and spaces; at most 8 characters before trimming.
-// Empty plates and model 0 are rejected: there is no model-only fallback.
+// Empty plates require a separate personal key. There is no model-only fallback.
 VehicleIdentity normalize_identity(const VehicleIdentity& identity);
 std::string profile_key(const VehicleIdentity& identity);
 void validate_profile(const Profile& profile);

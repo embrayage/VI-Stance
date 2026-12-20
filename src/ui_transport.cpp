@@ -1,4 +1,5 @@
 #include "vi_stance/ui_transport.hpp"
+#include "vi_stance/vehicle_names.hpp"
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -84,9 +85,10 @@ void UiTransport::start(const std::filesystem::path& home){
     const auto file=home/"ui/vi_stance.luau";
     std::ifstream input(file,std::ios::binary);
     if(!input)throw std::runtime_error("Install the VI-Stance UI template with the plugin");
-    std::string source(32769,'\0');input.read(source.data(),static_cast<std::streamsize>(source.size()));
+    constexpr std::size_t max_template=64*1024;
+    std::string source(max_template+1,'\0');input.read(source.data(),static_cast<std::streamsize>(source.size()));
     source.resize(static_cast<std::size_t>(input.gcount()));
-    if(source.size()>32768)throw std::runtime_error("UI template exceeds 32 KiB");
+    if(source.size()>max_template)throw std::runtime_error("UI template exceeds 64 KiB");
     const auto target=scripts/"vi_stance.luau";
     std::error_code error;const auto status=std::filesystem::symlink_status(target,error);
     if(!error && std::filesystem::exists(status) && !std::filesystem::is_regular_file(status))throw std::runtime_error("UI script is not an ordinary file");
@@ -137,6 +139,12 @@ void UiTransport::publish(const UiState& state) noexcept {
     put(444,state.wheel_count);
     put(448,static_cast<std::uint32_t>(state.drift_steering));
     put(452,state.drift_grip_hundredths[0]);put(456,state.drift_grip_hundredths[1]);
+    put(460,state.shop_status);put(464,state.shop_flags);
+    // Keep the legacy plate slot for the optional phone; F6 reads only the name.
+    if(state.selected){
+        const auto name=vehicle_name(state.model);
+        if(!name.empty())str(472,name,39);
+    }
     snapshot.revision.fetch_add(1,std::memory_order_release);
 }
 std::vector<UiRequest> UiTransport::poll(){

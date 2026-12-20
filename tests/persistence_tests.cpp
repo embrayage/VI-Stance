@@ -113,6 +113,8 @@ void make_car(std::uint64_t handle,std::uint64_t model,const char* plate) {
 void step() {on_tick(nullptr,0.5);}
 }
 namespace vi_stance {
+std::optional<ShopSample> inspect_shop(vise::NativeHandle) noexcept {return {};}
+bool change_shop(const ShopTarget&,const ShopWords&,const ShopWords&) noexcept {return false;}
 std::optional<SteeringSample> inspect_steering(const VehicleObservation&) noexcept {return {};}
 bool replace_steering(const SteeringSample&,SteeringCalibration) noexcept {return false;}
 bool initialize_geometry_backend(std::string&) noexcept {return false;}
@@ -539,7 +541,34 @@ int main() {
         check(!cars[34].velocity_writes && !cars[35].velocity_writes,"A loaded or unverified car received a vertical wake");
         cars[35].velocity_available=true;run_frames(50);
         check(cars[35].velocity_writes==1,"Temporary velocity failure consumed the parking wake");
-        nearby_cars.clear();scene_positions.clear();g.retained.clear();g.air_store.reset();
+        nearby_cars.clear();scene_positions.clear();g.retained.clear();
+        // A registered car without a plate mesh acquires display text only after
+        // reloading. The key must survive that change, not leak to a twin.
+        make_car(70,1070,"NO PLATE");
+        cars[70].observation.personal_key=0x123400100001ULL;
+        const auto personal=cars[70].observation.identity();
+        g.store->save(personal,delivered);
+        g.air_store->save_preset(personal,1,parked_pose);
+        occupied=70;step();
+        check(g.identity==personal && cars[70].value==delivered && g.air.config.presets[1].saved,
+              "Missing plate prevented personal profile or Airfit selection");
+        const auto epoch=g.selection.stamp(Command::Status).generation;
+        cars[70].observation.plate="TEST 01";step();
+        check(g.selection.stamp(Command::Status).generation==epoch,"Display-only change invalidated tuning");
+        occupied=0;last_vehicle=0;cars[70].alive=false;step();
+        make_car(71,1070,"TEST 01");make_car(72,1070,"TEST 01");make_car(73,1070,"TEST 01");
+        cars[71].observation.personal_key=personal.personal_key;
+        cars[72].observation.personal_key=personal.personal_key+1;
+        scene_positions[active_ped]={0,0,0};
+        for(unsigned handle:{71u,72u,73u})scene_positions[handle]={5,0,0};
+        nearby_cars={{71,0},{72,0},{73,0}};g.discovery_dirty=true;run_frames(90);
+        check(cars[71].value==delivered && !cars[72].writes && !cars[73].writes,
+              "Recreated personal vehicle not distinguished from same-model twins");
+        occupied=71;step();
+        check(g.identity==personal && g.air.config.presets[1].saved,"Personal preset not recovered");
+        occupied=72;step();
+        check(g.identity!=personal && !g.air.config.presets[1].saved,"Personal preset leaked to a different car");
+        nearby_cars.clear();g.retained.clear();g.air_store.reset();
         for(const VehicleIdentity identity:std::array<VehicleIdentity,3>{{{123,"CAR A"},{456,"LATEIO"},{789,"LATERIG"}}})
             g.store->erase(identity);
         const auto test_directory=g.store->directory();

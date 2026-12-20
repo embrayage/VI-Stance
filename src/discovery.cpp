@@ -19,9 +19,10 @@ SavedVehicleIndex read_saved_vehicle_index(std::span<const std::filesystem::path
         for(const auto& entry:std::filesystem::directory_iterator(folder)){
             if(!entry.is_regular_file() || entry.is_symlink() || entry.path().extension()!=".ini")continue;
             const auto key=entry.path().filename().string();
-            if(key.size()<24 || key.size()>38 || key.substr(16,2)!="__" || (key.size()-22)%2)continue;
-            const auto plate=std::string_view(key).substr(18,key.size()-22);
-            if(plate.find_first_not_of("0123456789abcdef")!=std::string_view::npos)continue;
+            const bool personal=key.size()==41 && key.substr(16,5)=="__pv_";
+            if(!personal && (key.size()<24 || key.size()>38 || key.substr(16,2)!="__" || (key.size()-22)%2))continue;
+            const auto suffix=personal?std::string_view(key).substr(21,16):std::string_view(key).substr(18,key.size()-22);
+            if(suffix.find_first_not_of("0123456789abcdef")!=std::string_view::npos)continue;
             std::uint64_t model{};const auto [end,error]=std::from_chars(key.data(),key.data()+16,model,16);
             if(error!=std::errc{} || end!=key.data()+16 || !model)continue;
             index.models.insert(model);index.keys.insert(key);

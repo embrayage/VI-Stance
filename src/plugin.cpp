@@ -1,6 +1,7 @@
 #include "vi_stance/profile.hpp"
 #include "vi_stance/vehicle.hpp"
 #include "vi_stance/steering.hpp"
+#include "vi_stance/shop_access.hpp"
 #include "vi_stance/ui_transport.hpp"
 #include "vi_stance/selection.hpp"
 #include "vi_stance/input_guard.hpp"
@@ -72,6 +73,7 @@ struct State {
     std::mutex mutex;
     SelectionEpoch selection;
     SteeringOverride steering;
+    ShopAccess shop;
     std::deque<SelectedCommand<Command>> queue;
     std::deque<SelectedCommand<std::string>> air_queue;
     std::optional<VehicleIdentity> identity;
@@ -159,6 +161,9 @@ void publish_ui(bool online=true) noexcept {
         UiState state;state.online=online;state.selected=g.identity.has_value();
         state.wheel_count=g.observation.wheel_count;
         state.drift_steering=g.steering.active();
+        state.shop_status=static_cast<std::uint32_t>(g.shop.status);
+        state.shop_flags=(g.shop.personal()?1u:0u)|(g.shop.kit()?2u:0u)|
+            (g.shop.suv_available?4u:0u)|(g.shop.suv_active?8u:0u);
         if(state.drift_steering)state.drift_grip_hundredths={g.steering.peak(0),g.steering.peak(1)};
         state.pointer=g.input.pointer();
         state.loaded=g.profile_loaded;state.applied=g.geometry_applied;
@@ -171,7 +176,7 @@ void publish_ui(bool online=true) noexcept {
         state.air_motion=static_cast<int>(g.air.automatic.state());
 
         const auto visual=wheel_visual_stats();state.visual_stats={visual.calls,visual.commands,visual.scaled,visual.invalid};
-        if(g.identity){state.plate=g.identity->plate;state.model=g.identity->model;}
+        if(g.identity){state.plate=g.observation.plate;state.model=g.identity->model;}
         g.ui.publish(state);
     }catch(...) {} // Never unwind from invalidation/shutdown through the host.
 }
@@ -183,6 +188,21 @@ void poll_ui() {
             // block gameplay on foot too, including while no car is readable.
             if(request.command=="ui_open" || request.command=="ui_close") {
                 if(request.command=="ui_open")g.input.renew(GetTickCount64());else {g.input.release();g.air_capture=-1;}
+                g.ui.acknowledge(request.id);continue;
+            }
+            if(request.command=="shop_suv_on" || request.command=="shop_suv_off"){
+                if(g.shop.enabled && g.shop.suv_available &&
+                   request.generation==g.selection.stamp(Command::Status).generation){
+                    g.shop.suv_requested=request.command=="shop_suv_on";g.elapsed=0.5;
+                }
+                g.ui.acknowledge(request.id);continue;
+            }
+            if(request.command=="shop_on" || request.command=="shop_off"){
+                // Session toggle: independent of the stance profile or a readable plate.
+                g.shop.enabled=request.command=="shop_on";
+                if(!g.shop.enabled)g.shop.release();
+                else g.shop.status=ShopStatus::Waiting;
+                g.elapsed=0.5;
                 g.ui.acknowledge(request.id);continue;
             }
             if(request.command.starts_with("air_")) {
@@ -210,7 +230,7 @@ void poll_ui() {
 void status() {
     if (!g.identity) { log(VISE_LOG_WARN,"VI-Stance: no four-wheel car or motorbike with readable model + plate"); return; }
     std::ostringstream s;
-    s<<"VI-Stance model="<<std::hex<<g.identity->model<<" plate="<<g.identity->plate<<std::dec
+    s<<"VI-Stance model="<<std::hex<<g.identity->model<<" plate="<<g.observation.plate<<std::dec
      <<" front_height_mm="<<g.pending.front_height_mm<<" rear_height_mm="<<g.pending.rear_height_mm
      <<" front_track_width_mm="<<g.pending.front_track_width_mm<<" rear_track_width_mm="<<g.pending.rear_track_width_mm
      <<" front_camber_tenths="<<g.pending.front_camber_tenths<<" rear_camber_tenths="<<g.pending.rear_camber_tenths
@@ -250,7 +270,7 @@ void apply_pending() {
         const vise::game::NativeInvoker inv(g.host);
         (void)inv.invoke_void(vise::natives::PHYSICS::ACTIVATE_PHYSICS,g.observation.handle);
     }
-    if(recovered) log(VISE_LOG_INFO,"VI-Stance geometry recovered for plate "+g.identity->plate);
+    if(recovered) log(VISE_LOG_INFO,"VI-Stance geometry recovered for plate "+g.observation.plate);
     g.applied=g.pending;
 }
 void invalidate_selection() noexcept {
@@ -279,7 +299,7 @@ void invalidate_selection() noexcept {
 }
 bool same_instance(const VehicleObservation& a,const VehicleObservation& b) noexcept {
     return a.handle.lo==b.handle.lo && a.handle.hi==b.handle.hi && a.address==b.address &&
-        a.model==b.model && a.plate==b.plate;
+        a.same_identity(b);
 }
 bool frozen_at_stock(const SuspensionSample& travel,const std::array<float,4>& centers,const Profile& target) {
     // At rest on a stock, sleeping car, compression minus the new neutral
@@ -356,7 +376,7 @@ void settle_parked_car(RetainedVehicle& car,double elapsed) {
             wake.sample=travel;wake.stationary=0;
             return;
         }
-        const auto key=profile_key({now.model,now.plate});
+        const auto key=profile_key(now.identity());
         if(travel!=*wake.sample){
             log(VISE_LOG_INFO,"VI-Stance parked suspension changed: "+key+(wake.stage==ParkingStage::VerifyNudge?" after vertical wake":" after normal wake"));
             wake.stage=ParkingStage::Done;return;
@@ -407,7 +427,7 @@ void settle_parked_car(RetainedVehicle& car,double elapsed) {
     wake.stage=ParkingStage::VerifyWake;wake.close_pass=distance<=10;
     car.geometry.refresh_height=true;
     car.air.physics_settle_remaining=std::max(1.0,car.air.physics_settle_remaining);
-    log(VISE_LOG_INFO,"VI-Stance parking wake: "+profile_key({now.model,now.plate})+" distance_m="+std::to_string(int(distance))+
+    log(VISE_LOG_INFO,"VI-Stance parking wake: "+profile_key(now.identity())+" distance_m="+std::to_string(int(distance))+
         " static="+std::to_string(*stationary)+" physics="+std::to_string(*physics));
 }
 void maintain_retained(double elapsed) {
@@ -430,12 +450,12 @@ void maintain_retained(double elapsed) {
         it->observation=now;
         if(!it->profile_loaded) {
             try {
-                if(const auto saved=g.store->load({now.model,now.plate})) it->pending=*saved;
+                if(const auto saved=g.store->load(now.identity())) it->pending=*saved;
                 it->profile_loaded=true;
             }catch(const std::exception& e){error=e.what();}
         }
         if(!it->profile_loaded) {++it;continue;}
-        try{ensure_airfit(it->air,it->pending,{now.model,now.plate},now.wheel_count);}catch(const std::exception& e){if(!it->warned)log(VISE_LOG_WARN,e.what());}
+        try{ensure_airfit(it->air,it->pending,now.identity(),now.wheel_count);}catch(const std::exception& e){if(!it->warned)log(VISE_LOG_WARN,e.what());}
         // A newly streamed parked car may not initialize its wheel runtimes
         // until physics is activated. Request it once per observed component;
         // all actual tuning still waits for the full owned binding validation.
@@ -470,15 +490,36 @@ void maintain_retained(double elapsed) {
         ++it;
     }
 }
+void refresh_shop(const vise::game::NativeInvoker& inv,vise::NativeHandle ped,vise::NativeHandle vehicle){
+    if(!g.shop.enabled)return;
+    const auto previous=g.shop.status;
+    const bool old_suv=g.shop.suv_active,old_kit=g.shop.kit();
+    const auto old_entity=g.shop.active?g.shop.active->entity:0u;
+    vise::NativeHandle driven{};
+    if(vehicle.valid() && ped.valid()){
+        const auto driver=inv.try_call<vise::NativeHandle>(vise::natives::VEHICLE::GET_DRIVER_OF_VEHICLE,vehicle);
+        if(driver && vise::game::handles_equal(*driver,ped))driven=vehicle;
+    }
+    g.shop.update(driven);
+    if(previous!=g.shop.status || old_suv!=g.shop.suv_active || old_kit!=g.shop.kit() || (g.shop.active && old_entity!=g.shop.active->entity)){
+        std::ostringstream s;
+        s<<"VI-Stance shop access: driver="<<driven.valid()<<" model="<<std::hex
+         <<(g.shop.active?g.shop.active->model:0)<<std::dec<<" pvblocked_cleared="<<g.shop.personal()
+         <<" kit_pv_cleared="<<g.shop.kit()<<" suv_test="<<g.shop.suv_active
+         <<" respray_cleared="<<g.shop.paint()<<" status="<<static_cast<unsigned>(g.shop.status);
+        log(g.shop.status==ShopStatus::Unavailable?VISE_LOG_WARN:VISE_LOG_INFO,s.str());
+    }
+}
 bool refresh_vehicle() {
     const vise::game::NativeInvoker inv(g.host);
-    if (!inv.ready()) { invalidate_selection(); return false; }
+    if (!inv.ready()) { g.shop.release();invalidate_selection(); return false; }
     // Resolve the ACTIVE protagonist, rather than assuming player slot 0's
     // previous ped is authoritative throughout a character transition.
     auto ped=inv.call<vise::NativeHandle>(vise::natives::PLAYER::PLAYER_PED_ID);
     if(!ped.valid()) ped=vise::game::Player::local(inv).ped_handle();
     if(!vise::game::handles_equal(ped,g.player)) {invalidate_selection();g.player=ped;g.selection.advance();}
     auto vehicle=ped.valid()?inv.call<vise::NativeHandle>(vise::natives::PED::GET_VEHICLE_PED_IS_USING,ped,false):vise::NativeHandle{};
+    refresh_shop(inv,ped,vehicle);
     if(!vehicle.valid() && ped.valid() && g.identity) {
         // On foot: the car just left stays selected while it is the player's last vehicle and near.
         const auto last=inv.try_call<vise::NativeHandle>(vise::natives::PLAYER::GET_PLAYERS_LAST_VEHICLE);
@@ -493,8 +534,8 @@ bool refresh_vehicle() {
     if (!vehicle.valid() || !observe_vehicle(vehicle,now) || !supported_wheel_count(now.wheel_count)) {
         invalidate_selection(); return false;
     }
-    const auto identity=normalize_identity({now.model,now.plate});
-    const bool changed=!g.identity || identity.model!=g.identity->model || identity.plate!=g.identity->plate ||
+    const auto identity=normalize_identity(now.identity());
+    const bool changed=!g.identity || identity!=*g.identity ||
         !same_instance(now,g.observation);
     if (changed) {
         invalidate_selection();
@@ -536,7 +577,7 @@ bool refresh_vehicle() {
     return true;
 }
 bool prepare_saved_vehicle(RetainedVehicle& entry,const VehicleObservation& now) {
-    const VehicleIdentity identity{now.model,now.plate};
+    const auto identity=now.identity();
     if(const auto saved=g.store->load(identity))entry.pending=*saved;
     else {
         if(!g.air_store || !g.saved_index.keys.contains(profile_key(identity)))return false;
@@ -590,11 +631,11 @@ void discover_nearby_saved_vehicles(){
             if(!at || !vise::game::is_finite(*at) || std::hypot(at->x-center->x,at->y-center->y,at->z-center->z)>kSavedCarDiscoveryRangeMeters)continue;
             VehicleObservation now;
             // BIKE is model-wide; never auto-tune unrelated nearby NPC bikes.
-            if(!observe_vehicle(handle,now) || now.wheel_count!=4 || now.model!=*model || !g.saved_index.keys.contains(profile_key({now.model,now.plate})))continue;
+            if(!observe_vehicle(handle,now) || now.wheel_count!=4 || now.model!=*model || !g.saved_index.keys.contains(profile_key(now.identity())))continue;
             RetainedVehicle entry{};
             if(!prepare_saved_vehicle(entry,now))continue;
             g.retained.push_back(std::move(entry));
-            log(VISE_LOG_INFO,"VI-Stance discovered nearby saved car: "+profile_key({*model,g.retained.back().observation.plate}));
+            log(VISE_LOG_INFO,"VI-Stance discovered nearby saved car: "+profile_key(g.retained.back().observation.identity()));
             }catch(const std::exception& e){
                 had_error=true;if(!g.discovery_error)log(VISE_LOG_WARN,std::string("VI-Stance nearby profile deferred: ")+e.what());g.discovery_error=true;
             }
@@ -685,8 +726,8 @@ void execute(Command cmd) {
     case Command::Capture: {
         VehicleObservation captured;
         if (!observe_vehicle(g.observation.handle,captured,true)) throw std::runtime_error("Vehicle disappeared before capture");
-        const auto key=normalize_identity({captured.model,captured.plate});
-        if (key.model!=g.identity->model || key.plate!=g.identity->plate) throw std::runtime_error("Vehicle identity changed during capture");
+        const auto key=normalize_identity(captured.identity());
+        if (key!=*g.identity) throw std::runtime_error("Vehicle identity changed during capture");
         const auto name=std::to_string(GetTickCount64())+"-"+std::to_string(++g.capture_id);
         write_observation(g.home/"diagnostics"/name,captured);
         log(VISE_LOG_INFO,"VI-Stance read-only wheel capture written"); break;
@@ -716,7 +757,7 @@ void VISE_CALL on_tick(void*, double dt) {
         if (g.elapsed<0.5 && batch.empty() && g.air_queue.empty()) {tick_airfit(dt);publish_ui();return;}
         const auto elapsed=g.elapsed;g.elapsed=0;
         const auto switching=vise::game::NativeInvoker(g.host).try_call<bool>(vise::natives::STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS);
-        if(switching && *switching) {invalidate_selection();return;}
+        if(switching && *switching) {g.shop.release();invalidate_selection();return;}
         discover_last_vehicle();
         discover_nearby_saved_vehicles();
         maintain_retained(elapsed); // Also runs while the player is on foot.
@@ -751,9 +792,9 @@ void VISE_CALL on_tick(void*, double dt) {
         }
         tick_airfit(dt);publish_ui();
     } catch (const std::exception& e) {
-        invalidate_selection(); // Never keep a previous car on an observation/tick failure.
+        g.shop.release();invalidate_selection(); // Never keep a previous car on an observation/tick failure.
         log(VISE_LOG_ERROR,std::string("VI-Stance observation/tick refused: ")+e.what());
-    } catch (...) { invalidate_selection(); log(VISE_LOG_ERROR,"VI-Stance observation failed"); }
+    } catch (...) { g.shop.release();invalidate_selection(); log(VISE_LOG_ERROR,"VI-Stance observation failed"); }
 }
 } // namespace
 
@@ -763,7 +804,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
         if (const auto rc=api.check();rc!=VISE_OK) return rc;
         if (!api.has_capability("script_tick")) return VISE_ERR_NOT_SUPPORTED;
         if (g.host) return VISE_ERR_ALREADY_REGISTERED;
-        if (const auto rc=vise::fill_info(info,"vi-stance","0.8.6-alpha.1","TeamX");rc!=VISE_OK) return rc;
+        if (const auto rc=vise::fill_info(info,"vi-stance","0.8.7-alpha.1","TeamX");rc!=VISE_OK) return rc;
         g.home=module_home(); g.store=std::make_unique<ProfileStore>(g.home/"profiles");
         g.air_store=std::make_unique<AirfitStore>(g.home/"airlift");
         try{g.air_bindings=g.air_store->load_bindings();}catch(const std::exception& e){log(VISE_LOG_WARN,e.what());}
@@ -787,6 +828,7 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
     vise::Host(host).unregister_tick(g.tick);
     g.input.uninstall();
     clear_wheel_visual_scales();
+    g.shop.release();g.shop={};
     g.steering.restore(g.observation);g.steering={};
     // Never call game thunks from a non-script shutdown thread. During normal
     // gameplay only explicit Reset/Delete restore a car to its baseline.

@@ -1,6 +1,7 @@
 -- VI-Stance dedicated UI. Uses ONLY the official VISE Luau APIs.
 -- Installed as a template; the C++ backend fills its own read-only snapshot
 -- address/session at startup. No VISE core/menu binary is patched or replaced.
+-- Native game HUD fallback for VISE frame generation safe mode.
 local ADDRESS = "@STANCE_ADDRESS@"
 local SESSION = "@STANCE_SESSION@"
 local visible = false
@@ -17,12 +18,14 @@ local lastHeartbeat = -1
 local lastRenderAt = -10
 local state = { online = false, selected = false, loaded = false, applied = false,
     values = {0, 0, 0, 100, 100, 0, 0, 0, 100, 100}, generation = "0000000000000000", ack = 0,
-    plate = "", model = "", feedback = "Waiting for VI-Stance" }
+    name = "", model = "", feedback = "Waiting for VI-Stance" }
 
 -- Independent pointer controls use official draw primitives. VISE's hidden
 -- HUD does not receive ImGui mouse-button events; never change its shared
 -- bridge or open the trainer just to make this separate panel clickable.
 local nativeUI = vise.ui
+local drawPanel, gameHUD
+local lastHudAt, useGame, announced = -10, false, false
 local panel = {}
 local canvas = nil
 local colors = {}
@@ -52,10 +55,12 @@ end
 local function item(w,h)
     local c = canvas
     local x,y = c.left,c.nextY
-    if c.inline then x,y = c.lastX + c.lastW + 7,c.lastY end
+    if c.inline and c.lastX+c.lastW+7+w <= c.left+c.width-20 then
+        x,y = c.lastX + c.lastW + 7,c.lastY
+    end
     c.inline=false
     c.lastX,c.lastY,c.lastW=x,y,w
-    c.nextY=math.max(c.nextY,y+h+5)
+    c.nextY=math.max(c.nextY,y+h+3)
     return x,y
 end
 local function command(kind, ...)
@@ -69,6 +74,7 @@ function panel.text(text)
     if not canvas then return nativeUI.text(text) end
     local w,h=dimensions(text)
     local x,y=item(w,h)
+    if canvas.follow and string.sub(text,1,1)==">" then canvas.followY=y end
     command("text",x,y,text,colorOf("text",{0.90,0.93,1,1}))
 end
 function panel.separator()
@@ -80,7 +86,7 @@ function panel.button(label)
     if not canvas then return nativeUI.button(label) end
     local text=string.gsub(label,"##.*","")
     local w,h=dimensions(text)
-    w,h=w+16,h+6
+    w,h=w+14,h+5
     local x,y=item(w,h)
     local c,p=canvas,state.pointer
     local screenY=y-c.scroll
@@ -89,7 +95,7 @@ function panel.button(label)
     end
     local hover=c.interactive and inside(p.x,p.y)
     command("rect",x,y,w,h,colorOf(hover and "button_hover" or "button",{0.08,0.19,0.27,1}))
-    command("text",x+8,y+3,text,colorOf("text",{0.9,0.93,1,1}))
+    command("text",x+7,y+2,text,colorOf("text",{0.9,0.93,1,1}))
     if c.follow and string.sub(text,1,1)==">" then c.followY=y end
     -- Require press AND release on the same button. Ctrl/focus/menu entry
     -- resets the release watermark; a held camera click cannot activate UI.
@@ -104,9 +110,9 @@ end
 function panel.window(title,draw,options)
     if not pointerMode() then return nativeUI.window(title,draw,options) end
     local p=state.pointer
-    local width=math.min(options.w or 640,math.max(300,p.width-24))
-    local x,y=12,12
-    local height=math.max(160,p.height-24)
+    local width=math.min(504,math.max(300,p.width-36))
+    local x,y=math.max(0,p.width-width-18),18
+    local height=math.max(160,math.floor(p.height*0.76))
     local interactive=state.online and bit32.band(p.flags,2)~=0 and bit32.band(p.flags,4)==0
     if not interactive or not pointerReady then pointerRelease=p.release pointerWheel=p.wheel end
     local click=interactive and pointerReady and p.release~=0 and p.release~=pointerRelease
@@ -130,6 +136,7 @@ function panel.window(title,draw,options)
     nativeUI.draw_rect(x,y,width,height,0.035,0.055,0.09,0.97,5)
     nativeUI.draw_rect(x,y,width,25,0.06,0.19,0.30,1,4)
     nativeUI.draw_text(x+10,y+5,title,0.90,0.96,1,1)
+    if useGame then nativeUI.draw_text(x+width-104,y+3,"Game HUD",0.48,0.86,1,1) end
     -- The public clip API is optional on older official VISE. Per-item
     -- clipping below still keeps hitboxes and drawing within the viewport.
     local clipped=false
@@ -148,7 +155,9 @@ function panel.window(title,draw,options)
         local by=y+28+(height-36-bar)*scroll/math.max(1,contentHeight-height)
         nativeUI.draw_rect(x+width-5,by,3,bar,0.14,0.64,0.83,0.9,1)
     end
-    if interactive then
+    if interactive and useGame then
+        nativeUI.cursor(p.x,p.y)
+    elseif interactive then
         nativeUI.draw_line(p.x,p.y,p.x+4,p.y+17,1,1,1,1)
         nativeUI.draw_line(p.x,p.y,p.x+13,p.y+10,1,1,1,1)
         nativeUI.draw_line(p.x+4,p.y+17,p.x+7,p.y+10,1,1,1,1)
@@ -182,6 +191,19 @@ table.insert(carActions, {label = "Drift mode", command = "drift_steering"})
 local driftActions = table.clone(carActions)
 table.insert(driftActions, {label = "Front peak grip", key = "front_grip", axle = 1})
 table.insert(driftActions, {label = "Rear peak grip", key = "rear_grip", axle = 2})
+local shopAction = {label = "Shop access", command = "shop"}
+for _, list in ipairs({profileActions,carActions,driftActions}) do table.insert(list,shopAction) end
+local suvAction = {label = "Patriot SUV tags", command = "shop_suv"}
+local suvActions = {}
+for _, list in ipairs({carActions,driftActions}) do
+    local copy = table.clone(list)
+    table.insert(copy, suvAction)
+    suvActions[list] = copy
+end
+local shopStatus = {
+    "Take the driver seat", "No PV or paint block detected", "PV block cleared",
+    "Paint block cleared", "PV and paint blocks cleared", "Vehicle data unavailable",
+}
 local actions = carActions
 local staticActions = {
     "air_apply_1", "air_save_1", "air_bind_1", "air_unbind_1",
@@ -241,6 +263,7 @@ local function snapshot()
             release = buffer.readu32(bytes, 416), px = buffer.readi32(bytes, 420), py = buffer.readi32(bytes, 424), wheel = buffer.readi32(bytes, 428)},
         air = air, bike = buffer.readu32(bytes,444)==2, drift = buffer.readu32(bytes,448)==1,
         grip = {buffer.readi32(bytes,452), buffer.readi32(bytes,456)},
+        shop = buffer.readu32(bytes,460), shopFlags = buffer.readu32(bytes,464),
         online = bit32.band(flags, 1) ~= 0,
         selected = bit32.band(flags, 2) ~= 0,
         loaded = bit32.band(flags, 4) ~= 0,
@@ -248,7 +271,7 @@ local function snapshot()
         input_locked = bit32.band(flags, 16) ~= 0,
         ack = buffer.readu32(bytes, 16), values = values,
         generation = string.format("%08x%08x", buffer.readu32(bytes, 48), buffer.readu32(bytes, 44)),
-        plate = textAt(bytes, 68, 9), model = textAt(bytes, 80, 16),
+        name = textAt(bytes, 472, 40), model = textAt(bytes, 80, 16),
         feedback = textAt(bytes, 96, 128),
     }
 end
@@ -267,6 +290,7 @@ end
 
 local function enqueue(command)
     local global = string.sub(command, 1, 9) == "air_bind_" or string.sub(command, 1, 11) == "air_unbind_"
+        or command == "shop_on" or command == "shop_off"
     if not state.online or (not global and (not state.selected or not state.loaded)) then
         localMessage = "Get in a car or on a motorbike first."
         return
@@ -327,6 +351,16 @@ local function action(index)
         return
     end
     local item = actions[index]
+    if item == suvAction then
+        enqueue(bit32.band(state.shopFlags,8) ~= 0 and "shop_suv_off" or "shop_suv_on")
+        confirmDelete = false
+        return
+    end
+    if item == shopAction then
+        enqueue((state.shop or 0) > 0 and "shop_off" or "shop_on")
+        confirmDelete = false
+        return
+    end
     enqueue(item.key and item.key .. "_reset" or item.command)
     confirmDelete = false
 end
@@ -340,15 +374,36 @@ local function repeatInput(key, pad)
     return false
 end
 
+-- Add-on models may not be in the built-in catalogue. Ask the game on the
+-- script tick, never during rendering, and keep the full 64-bit model ID.
+local function lookupName(model)
+    local label = vise.native.call("VEHICLE::GET_DISPLAY_NAME_FROM_VEHICLE_MODEL", "u64->u32", "0x" .. model)
+    if type(label) ~= "number" or label == 0 then return nil end
+    local data = buffer.create(256)
+    local n = vise.native.call("VISE::_GET_TEXT_LABEL", "u32,buf,i32->i32", label, data, 256)
+    if type(n) ~= "number" or n < 1 or n > 64 then return nil end
+    local text = textAt(data,0,n)
+    if text ~= "" and text ~= "NULL" then return text end
+end
+local retryNameAt = 0
 vise.on_tick(function(dt)
     clock += math.clamp(dt or 0, 0, 1)
     local latest = snapshot()
     if latest then
         if latest.generation ~= state.generation then confirmDelete = false end
+        if latest.selected and latest.name == "" then
+            if latest.model == state.model then latest.name = state.name end
+            if latest.name == "" and (latest.model ~= state.model or clock >= retryNameAt) then
+                local ok,name = pcall(lookupName,latest.model)
+                if ok and name then latest.name = name end
+                retryNameAt = clock + 2
+            end
+        end
         state = latest
         local modeActions = if latest.air.rigid then staticActions else airfitActions
         local nextRows = if latest.bike then bikeRows else carRows
         local nextActions = if latest.bike then profileActions elseif latest.drift then driftActions else carActions
+        if bit32.band(latest.shopFlags,4) ~= 0 and not latest.bike then nextActions = suvActions[nextActions] end
         if airActions ~= modeActions or rows ~= nextRows or actions ~= nextActions then
             if rows ~= nextRows then
                 rows=nextRows
@@ -385,10 +440,12 @@ vise.on_tick(function(dt)
         visible = false
         confirmDelete = false
         localMessage = "Panel rendering stopped; game input released."
+        vise.log("VI-Stance: " .. localMessage)
     end
     if vise.input.just_pressed("F6") then
         visible = not visible
         if visible then lastRenderAt = clock end
+        useGame = false
         confirmDelete = false
         repeats = {}
     end
@@ -418,6 +475,37 @@ vise.on_tick(function(dt)
             pcall(phone.unload, "error")
             phone = nil
             vise.log("VI-Stance: optional phone disabled; F6 remains available: " .. tostring(err))
+        end
+    end
+    -- In frame generation safe mode the bridge exists, but on_hud is never
+    -- dispatched. Detect actual frames, not the version or enabled settings.
+    -- Latch one renderer per opening to avoid handling a click twice.
+    if visible and pointerMode() and (useGame or clock-lastHudAt>0.18) then
+        local p=state.pointer
+        if bit32.band(p.flags,2)~=0 and p.width>0 and p.height>0 then
+            local ok,err=pcall(function()
+                if not gameHUD then gameHUD=require("vi_stance_hud") end
+                local logical=gameHUD.begin(p)
+                if not logical then return end
+                if not useGame then pointerReady=false scroll=0 end
+                useGame=true
+                nativeUI,state.pointer=gameHUD,logical
+                drawPanel()
+                if not announced then
+                    vise.log("VI-Stance F6: game HUD active; sprites=" .. gameHUD.count())
+                    announced=true
+                end
+            end)
+            nativeUI,state.pointer=vise.ui,p
+            if not ok then
+                canvas=nil
+                table.clear(colors)
+                pointerReady=false
+                visible=false
+                vise.log("VI-Stance F6: game HUD unavailable; input released: " .. tostring(err))
+            end
+        else
+            pointerReady=false
         end
     end
     -- A short renewable lease releases gameplay even if this script crashes,
@@ -518,18 +606,18 @@ local function drawSuspensionMode()
     elseif air.manual and air.automatic then panel.text("Manual override until the next movement / engine state change.") end
 end
 
-vise.ui.on_hud(function()
+drawPanel=function()
     if not visible then pointerReady=false return end
     panel.push_color("window_bg", 0.035, 0.055, 0.09, 0.97)
     panel.push_color("title_bg", 0.06, 0.19, 0.30, 1)
     panel.push_color("border", 0.14, 0.64, 0.83, 0.9)
     panel.push_color("button", 0.08, 0.19, 0.27, 1)
     panel.push_color("button_hover", 0.12, 0.42, 0.58, 1)
-    panel.window("VI-Stance 0.8.6-alpha.1", function()
+    panel.window("VI-Stance 0.8.7-alpha.1", function()
         if not state.online then panel.text("VI-Stance is not ready.")
         elseif not state.selected then panel.text("Get in a car or on a motorbike.")
         else
-            panel.text((state.bike and "Motorbike: " or "Vehicle: ") .. state.plate)
+            panel.text(state.name ~= "" and state.name or "Unknown vehicle")
             if state.air and state.air.rigid then panel.same_line() panel.text(state.air.staticSlot > 0 and "STATIC / Preset " .. state.air.staticSlot or "STATIC") end
             panel.text(state.applied and "Settings applied" or "Waiting for vehicle geometry...")
         end
@@ -550,6 +638,22 @@ vise.ui.on_hud(function()
         end
         panel.separator()
         for i, item in ipairs(actions) do
+            if item == shopAction then
+                panel.separator()
+                local status = state.shop or 0
+                local prefix = selected == i + #rows and "> " or ""
+                if panel.button(prefix .. "Shop access: " .. (status > 0 and "ON" or "OFF") .. "##shop") then action(i) end
+                panel.same_line()
+                local both = bit32.band(state.shopFlags or 0,3) == 3
+                panel.text((both and status == 3) and "PV cleared: vehicle + kit" or shopStatus[status] or "Pay 'n' Spray / Mod Shop")
+                continue
+            end
+            if item == suvAction then
+                local prefix = selected == i + #rows and "> " or ""
+                local enabled = bit32.band(state.shopFlags,8) ~= 0
+                if panel.button(prefix .. "Patriot SUV tags: " .. (enabled and "ON" or "OFF") .. "##shop_suv") then action(i) end
+                continue
+            end
             if item.axle then
                 drawAdjustment(i + #rows, item, string.format("%.2f", state.grip[item.axle] / 100))
                 continue
@@ -562,7 +666,7 @@ vise.ui.on_hud(function()
             if i == 4 and confirmDelete then label = "Confirm deletion" end
             if selected == i + #rows then label = "> " .. label end
             if panel.button(label .. "##action" .. tostring(i)) then action(i) end
-            if i < #profileActions then panel.same_line() end
+            if i < 4 then panel.same_line() end
         end
         if state.drift then panel.text("Road grip: 0.50-2.50 | Step 0.05 | RESET: 1.15") end
         drawPresets()
@@ -580,7 +684,14 @@ vise.ui.on_hud(function()
     end, {x = 40, y = 110, w = 640, h = 0, auto_resize = true, no_resize = true})
     panel.pop_color(5)
     lastRenderAt = clock
-end)
+end
+
+if nativeUI and nativeUI.on_hud then
+    nativeUI.on_hud(function()
+        lastHudAt=clock
+        if not useGame then drawPanel() end
+    end)
+end
 
 vise.on_unload(function(reason)
     if phone then pcall(phone.unload, reason) end

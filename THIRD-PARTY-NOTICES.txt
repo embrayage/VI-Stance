@@ -1,4 +1,4 @@
-VISE SDK and plate lookup adaptations
+VISE SDK, vehicle names and plate lookup adaptations
 ------------------------------------
 Source: https://github.com/letilav0/VISE
 SDK source pinned: 0f79f01ef49923bf59066a6fdee36971a5caaba3
@@ -11,6 +11,9 @@ src/discovery.cpp adapts the managed nearby-vehicle array layout documented in
 VISE's plugins/vise-menu/src/scarlett_runtime.cpp (MIT; upstream credit there:
 ACDevkit/Kerosene src/game.cpp). Only copied nearby handles are used, not VISE's
 raw world-pool enumeration fallback.
+The model hash and display name pairs in include/vi_stance/vehicle_names.hpp
+are adapted from plugins/vise-menu/src/vehicle_catalog.hpp in VISE v0.9.1
+(MIT, copyright 2026 letilav0). The complete license is bundled.
 Tests mirror the official Luau UI C ABI prefix to exercise our UI without a game.
 src/input_guard.cpp adapts VISE's MIT host-only GetAsyncKeyState import-guard
 approach (HostKeyIatGuard in overlay_d3d11.cpp), extending it for our own panel's

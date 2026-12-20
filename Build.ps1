@@ -34,4 +34,9 @@ if ($Install) {
     $stanceUi = Join-Path $plugins 'vi-stance/ui'
     New-Item -ItemType Directory -Path $stanceUi -Force | Out-Null
     Copy-Item -LiteralPath 'ui/vi_stance.luau' -Destination (Join-Path $stanceUi 'vi_stance.luau')
+    $hudLib = Join-Path $lab 'scripts/lib'
+    New-Item -ItemType Directory -Path $hudLib -Force | Out-Null
+    foreach ($asset in 'vi_stance_hud.luau','vi_stance_font.luau','vi_stance_font.png') {
+        Copy-Item -LiteralPath (Join-Path 'ui/lib' $asset) -Destination (Join-Path $hudLib $asset)
+    }
 }

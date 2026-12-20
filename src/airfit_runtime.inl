@@ -116,7 +116,7 @@ bool air_command(const std::string& command) {
         }
         g.discovery_dirty=true;g.air_capture=-1;
         g.feedback=!rigid?"Airfit enabled.":slot<0?"Static enabled.":"Static: preset "+std::to_string(slot+1)+" applied.";
-        log(VISE_LOG_INFO,"VI-Stance "+g.feedback+" plate "+g.identity->plate);
+        log(VISE_LOG_INFO,"VI-Stance "+g.feedback+" plate "+g.observation.plate);
         return true;
     }
     for(int i=0;i<3;++i){const auto suffix=std::to_string(i+1);

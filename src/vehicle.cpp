@@ -2,6 +2,8 @@
 // Geometry observations are not evidence that a field can safely be written.
 #include "vi_stance/vehicle.hpp"
 #include "vi_stance/steering.hpp"
+#include "vi_stance/shop_access.hpp"
+#include "vi_stance/personal_car.hpp"
 #include "vi_stance/visual_scale.hpp"
 #include "vi_stance/geometry_math.hpp"
 #define WIN32_LEAN_AND_MEAN
@@ -93,6 +95,7 @@ struct RawObservation {
     std::uintptr_t component{};
     std::uint64_t model{};
     char plate[9]{};
+    std::uint64_t personal_key{};
     std::uint32_t wheel_count{};
     std::uintptr_t wheels[4]{};
 };
@@ -124,6 +127,12 @@ bool observe_raw(std::uintptr_t base, const vise::NativeHandle* handle, RawObser
         } else if (out->wheel_count == 2) {
             // A motorbike carries no plate: it is kept per model, under the plate BIKE.
             std::memcpy(out->plate, "BIKE", 5);
+        } else if(!data && out->wheel_count==4 && (owner&~std::uintptr_t{15})==out->address) {
+            const auto personal=read_personal_car(base,out->address,entity,
+                [](auto address,auto& value){return read(address,value);});
+            if(!personal.key)return false;
+            out->personal_key=personal.key;
+            std::memcpy(out->plate,personal.display_plate.data(),8);
         } else return false;
         if (!component || !supported_wheel_count(out->wheel_count)) return true;
         constexpr std::uint32_t car[] = {30,31,32,33}, bike[] = {30,32};
@@ -134,6 +143,51 @@ bool observe_raw(std::uintptr_t base, const vise::NativeHandle* handle, RawObser
 }
 } // namespace
 
+
+namespace {
+std::uintptr_t shop_vehicle(std::uintptr_t base,const vise::NativeHandle* handle) noexcept {
+    __try {
+        return reinterpret_cast<std::uintptr_t (*)(const vise::NativeHandle*)>(base+resolve_rva)(handle);
+    } __except(EXCEPTION_EXECUTE_HANDLER) {return 0;}
+}
+auto read_shop_data(std::uintptr_t base,std::uintptr_t vehicle) noexcept {
+    return read_shop(base,vehicle,[](auto address,auto& out){return read(address,out);});
+}
+bool swap_shop_word(std::uintptr_t address,std::uint32_t expected,std::uint32_t desired) noexcept {
+    __try {
+        return InterlockedCompareExchange(reinterpret_cast<volatile LONG*>(address),
+            std::bit_cast<LONG>(desired),std::bit_cast<LONG>(expected))==std::bit_cast<LONG>(expected);
+    } __except(EXCEPTION_EXECUTE_HANDLER) {return false;}
+}
+}
+std::optional<ShopSample> inspect_shop(vise::NativeHandle vehicle) noexcept {
+    if(!vehicle.valid())return {};
+    const auto base=image();
+    if(!base)return {};
+    return read_shop_data(base,shop_vehicle(base,&vehicle));
+}
+bool change_shop(const ShopTarget& expected,const ShopWords& clear,const ShopWords& set) noexcept {
+    const auto now=read_shop_data(expected.base,expected.vehicle);
+    if(!now || now->target!=expected)return false;
+    auto desired=now->words;
+    for(unsigned i=0;i<9;++i){
+        std::uint32_t allowed=i==8?no_respray_mask:((i==3 || i==7)?pv_bit:0u);
+        if(expected.suv_layout)allowed|=military_bits[i]|suv_bits[i];
+        if(((clear[i]|set[i])&~allowed) || (clear[i]&set[i]) ||
+           (i>=4 && i<8 && !expected.kit_tags && (clear[i]|set[i])))return false;
+        desired[i]=(desired[i]&~clear[i])|set[i];
+    }
+    for(unsigned i=0;i<9;++i){
+        if(now->words[i]==desired[i])continue;
+        if(swap_shop_word(expected.word(i),now->words[i],desired[i]))continue;
+        while(i){
+            --i;
+            if(now->words[i]!=desired[i])swap_shop_word(expected.word(i),desired[i],now->words[i]);
+        }
+        return false;
+    }
+    return true;
+}
 
 std::optional<SteeringSample> inspect_steering(const VehicleObservation& car) noexcept {
     return read_steering(car,image(),[](auto address,auto& out){return read(address,out);});
@@ -220,7 +274,11 @@ bool observe_vehicle(vise::NativeHandle handle, VehicleObservation& out, bool ca
         // A temporarily blank/undecodable plate is an observation failure,
         // not evidence that the tracked car has been replaced. Canonicalize
         // before any lifetime comparison, including retained cars on foot.
-        out.plate = normalize_identity({raw.model,raw.plate}).plate;
+        out.personal_key=raw.personal_key;
+        if(raw.personal_key){
+            out.plate=raw.plate;
+            if(out.plate.find_first_not_of(' ')==std::string::npos)out.plate="NO PLATE";
+        }else out.plate = normalize_identity({raw.model,raw.plate}).plate;
         out.wheel_count = raw.wheel_count;
         constexpr std::uint32_t car[] = {30,31,32,33}, bike[] = {30,32,0,0};
         const auto* ids = raw.wheel_count==2 ? bike : car;
@@ -318,7 +376,7 @@ bool validate_binding(GeometryBinding& binding,std::string& error) {
     std::uint32_t mode{};
     if (!binding.bound || !observe_vehicle(binding.vehicle.handle,live) ||
         live.address!=binding.vehicle.address || live.component!=binding.vehicle.component ||
-        live.model!=binding.vehicle.model || live.plate!=binding.vehicle.plate || live.wheel_count!=binding.vehicle.wheel_count) {
+        !live.same_identity(binding.vehicle) || live.wheel_count!=binding.vehicle.wheel_count) {
         error="Vehicle lifetime changed; geometry operation refused"; return false;
     }
     if (!read(live.component+0x10,mode) || (mode&1)!=0) {
@@ -597,7 +655,7 @@ bool recover_geometry(GeometryBinding& binding,const VehicleObservation& now,std
     try {
         const auto& old=binding.vehicle;
         if(!binding.bound || now.handle.lo!=old.handle.lo || now.handle.hi!=old.handle.hi ||
-           now.address!=old.address || normalize_identity({now.model,now.plate})!=normalize_identity({old.model,old.plate})) {
+           now.address!=old.address || normalize_identity(now.identity())!=normalize_identity(old.identity())) {
             error="Cannot recover a replaced vehicle identity";return false;
         }
         GeometryBinding replacement;

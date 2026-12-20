@@ -1,5 +1,28 @@
 # Dedicated UI and official dependencies
 
+## Shop access
+
+The **Shop access** switch in F6 starts OFF. When enabled it checks the player's driven vehicle
+independently of stance, plate changes, profile availability and wheel count.
+It clears PVBlocked independently on the vehicle and its mod kit, and the
+no-respray flag when present. It leaves installed parts and trackers alone.
+The original flags are restored on exit, switching drivers, OFF or unloading
+if the same vehicle and component identities can still be verified.
+
+The status reports the flags, not a successful registration. Wait for
+**PV cleared: vehicle + kit** on the Patriot, close F6, then drive to the door.
+If you were already at a closed door, leave the trigger area and return.
+If the door stays shut, try **Patriot SUV tags** on the same approach.
+This second test only appears on a detected '92 Patriot with the expected
+military tags in both records. It temporarily substitutes the SUV tags from
+a civilian vehicle without replacing the model, plate or parts. It resets
+on exit and is not required for the first test.
+Register through the game and test a Mod Shop. Keep the switch enabled
+when taking delivery of a previously blocked vehicle. It does not create
+shop inventory or bypass progression, payment, tracker or other game rules.
+If the door stays shut, note the F6 status and the game's message; search
+the VISE log for `VI-Stance shop access:`.
+
 ## Drift mode (F6, cars only)
 
 The button below the profile actions applies the Vectre's Drift steering lock
@@ -34,8 +57,33 @@ navigation and the gameplay input lease keep running. Missing or broken phone
 modules remain optional. The test host can exercise `broken-phone` without any
 phone dependencies; a `phone <official UI-kit dir>` fixture also loads the real app.
 
-VI-Stance v0.8 does not modify or distribute VISE core, VISE Menu or VISE Luau.
-Its window is rendered through official `vise.ui.on_hud` and draw primitives.
+## F6 rendering
+
+The header shows the selected vehicle name, not a plate number. The name is
+for display only; switching vehicles still invalidates pending edits.
+
+VI-Stance does not modify or distribute VISE core, VISE Menu or VISE Luau.
+The normal path renders through `vise.ui.on_hud` and overlay draw primitives.
+VISE 0.9.1 may bind this API without ever calling it when frame generation
+safe mode skips the DX12 hook. If there has been no HUD callback for 180 ms,
+the same panel can be drawn on the Luau game tick using native sprites.
+One renderer owns input per opening. The next opening checks again.
+If drawing fails, the panel releases the input lease. The game path requires
+VISE picture loading and native calls, but not the phone or the UI kit.
+
+Keep the three `scripts/lib/vi_stance_*` files together. Do not confuse
+them with the optional phone files whose names begin with `vise_stance_`.
+The fallback logs `VI-Stance F6: game HUD active` in the VISE log.
+No change to `frame_gen_compat` is needed.
+
+The atlas packs static labels as individual sprites to stay within the
+game's shared sprite budget. Dynamic values use smaller runs. To rebuild
+the checked-in font assets from the repository root on Windows, compile
+`tools/HudAtlas.cs` with the .NET Framework C# compiler and System.Drawing,
+then run the resulting tool from that root. The game does not need .NET.
+Run `python tools/test_f6_hud.py <path-to-luau-cli>` to test the no-overlay
+path, including click alignment, Ctrl, scrolling and input release.
+
 The panel owns its pointer, layout and hitboxes: official VISE
 does not forward ImGui mouse-button events to a HUD while its main overlay is
 hidden. No shared ImGui context/bridge is replaced. A native-widget fallback is

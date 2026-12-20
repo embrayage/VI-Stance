@@ -9,7 +9,7 @@ import zipfile
 
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--version', default='v0.8.6-alpha.1')
+parser.add_argument('--version', default='v0.8.7-alpha.1')
 parser.add_argument('--binary', type=Path, default=root/'build/Release/vi-stance.asi')
 parser.add_argument('--out', type=Path, default=root/'dist')
 parser.add_argument('--phone-assets',type=Path,default=root/'build/phone-assets',help='Matching atlases/tables prepared with tools/fetch_phone_assets.py')
@@ -36,6 +36,9 @@ files = {
     'plugins/vi-stance/docs/airfit.md': root/'docs/airfit.md',
     'plugins/vi-stance/ui/vi_stance.luau': root/'ui/vi_stance.luau',
 }
+for name in ('vi_stance_hud.luau', 'vi_stance_font.luau', 'vi_stance_font.png'):
+    files['scripts/lib/'+name] = root/'ui/lib'/name
+assert len((root/'ui/vi_stance.luau').read_bytes()) <= 64*1024, 'F6 template exceeds plugin limit'
 # Keep the atlas lookup tables and pictures from the same pinned release.
 files['plugins/vi-stance/PHONE-APP-README.md'] = root/'phone-app/README.md'
 phone = root/'phone-app/scripts/lib'

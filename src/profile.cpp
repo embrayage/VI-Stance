@@ -77,8 +77,8 @@ bool ordinary_file_if_present(const std::filesystem::path& path) {
 }
 
 std::string serialize(const VehicleIdentity& identity, const Profile& profile) {
-    return "schema=4\nmodel=" + model_hex(identity.model) +
-        "\nplate_hex=" + plate_hex(identity.plate) +
+    return (identity.personal_key?"schema=5\nmodel=":"schema=4\nmodel=") + model_hex(identity.model) +
+        (identity.personal_key?"\npersonal_key="+model_hex(identity.personal_key):"\nplate_hex="+plate_hex(identity.plate)) +
         "\nfront_height_mm=" + std::to_string(profile.front_height_mm) +
         "\nrear_height_mm=" + std::to_string(profile.rear_height_mm) +
         "\nfront_track_width_mm=" + std::to_string(profile.front_track_width_mm) +
@@ -105,7 +105,7 @@ Profile parse(std::string_view text, const VehicleIdentity& identity) {
         if (equal == std::string_view::npos) throw std::runtime_error("Malformed profile line");
         const std::string key(trim(line.substr(0, equal)));
         const std::string value(trim(line.substr(equal + 1)));
-        if (key != "schema" && key != "model" && key != "plate_hex" &&
+        if (key != "schema" && key != "model" && key != "plate_hex" && key != "personal_key" &&
             key != "height_mm" && key != "track_width_mm" &&
             key != "front_height_mm" && key != "rear_height_mm" &&
             key != "front_track_width_mm" && key != "rear_track_width_mm" &&
@@ -116,7 +116,9 @@ Profile parse(std::string_view text, const VehicleIdentity& identity) {
         }
         if (!fields.emplace(key, value).second) throw std::runtime_error("Duplicate profile field: " + key);
     }
-    if (!fields.contains("schema") || !fields.contains("model") || !fields.contains("plate_hex"))
+    const bool personal=identity.personal_key!=0;
+    if (!fields.contains("schema") || !fields.contains("model") || (fields.at("schema")=="5")!=personal ||
+        fields.contains("personal_key")!=personal || fields.contains("plate_hex")==personal)
         throw std::runtime_error("Incomplete profile identity/schema");
     Profile profile;
     if (fields.at("schema")=="1") {
@@ -125,8 +127,8 @@ Profile parse(std::string_view text, const VehicleIdentity& identity) {
         // Reading never rewrites old files; explicit Save upgrades to schema 4.
         profile=Profile::symmetric(integer(fields.at("height_mm"),"height_mm"),
                                    integer(fields.at("track_width_mm"),"track_width_mm"));
-    } else if (fields.at("schema")=="2" || fields.at("schema")=="3" || fields.at("schema")=="4") {
-        const bool dimensions=fields.at("schema")=="4";
+    } else if (fields.at("schema")=="2" || fields.at("schema")=="3" || fields.at("schema")=="4" || personal) {
+        const bool dimensions=fields.at("schema")=="4" || personal;
         const bool camber=fields.at("schema")!="2";
         if (fields.size()!=(dimensions?13u:camber?9u:7u) || !fields.contains("front_height_mm") || !fields.contains("rear_height_mm") ||
             !fields.contains("front_track_width_mm") || !fields.contains("rear_track_width_mm"))
@@ -151,8 +153,9 @@ Profile parse(std::string_view text, const VehicleIdentity& identity) {
         }
     } else throw std::runtime_error("Unsupported profile schema");
     if (fields.at("model") != model_hex(identity.model) ||
-        fields.at("plate_hex") != plate_hex(identity.plate)) {
-        throw std::runtime_error("Profile identity does not match model and plate");
+        (personal ? fields.at("personal_key")!=model_hex(identity.personal_key) :
+                    fields.at("plate_hex")!=plate_hex(identity.plate))) {
+        throw std::runtime_error("Profile identity does not match vehicle");
     }
     // Earlier schema-4 development builds accepted diameter up to 150%.
     // Cap those formerly valid values in memory without rewriting user files;
@@ -211,6 +214,13 @@ void write_exclusive(const std::filesystem::path& path, const std::string& data,
 } // namespace
 
 VehicleIdentity normalize_identity(const VehicleIdentity& identity) {
+    if(identity.personal_key){
+        const auto seed=identity.personal_key>>32;
+        const auto stamp=static_cast<std::uint32_t>(identity.personal_key);
+        if(!identity.model || !identity.plate.empty() || !seed || seed>=0xffff || !stamp || stamp==0xffffffff)
+            throw std::invalid_argument("Invalid personal vehicle key");
+        return identity;
+    }
     if (identity.model == 0 || identity.plate.size() > 8) {
         throw std::invalid_argument("A profile needs a nonzero model and a plate of at most 8 ASCII characters");
     }
@@ -229,6 +239,7 @@ VehicleIdentity normalize_identity(const VehicleIdentity& identity) {
 
 std::string profile_key(const VehicleIdentity& identity) {
     const auto normalized = normalize_identity(identity);
+    if(normalized.personal_key)return model_hex(normalized.model)+"__pv_"+model_hex(normalized.personal_key)+".ini";
     return model_hex(normalized.model) + "__" + plate_hex(normalized.plate) + ".ini";
 }
 

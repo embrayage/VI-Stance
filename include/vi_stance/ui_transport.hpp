@@ -24,6 +24,7 @@ struct UiState {
     std::uint64_t generation{},model{};
     std::uint32_t wheel_count{};
     bool drift_steering{};
+    std::uint32_t shop_status{},shop_flags{};
     std::array<int,2> drift_grip_hundredths{};
     Profile values{};
     std::string plate,feedback;
