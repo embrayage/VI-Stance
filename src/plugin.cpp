@@ -13,6 +13,7 @@
 #include <windows.h>
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <deque>
 #include <iomanip>
@@ -58,6 +59,10 @@ struct RetainedVehicle {
     std::uintptr_t initialization_wake_component{};
     ParkingWake parking;
 };
+struct MenuChange {
+    Command command;
+    std::optional<int> absolute{};
+};
 struct State {
     const vise_host_api_v1* host{};
     vise_handle_t tick{};
@@ -74,7 +79,7 @@ struct State {
     SelectionEpoch selection;
     SteeringOverride steering;
     ShopAccess shop;
-    std::deque<SelectedCommand<Command>> queue;
+    std::deque<SelectedCommand<MenuChange>> queue;
     std::deque<SelectedCommand<std::string>> air_queue;
     std::optional<VehicleIdentity> identity;
     VehicleObservation observation;
@@ -131,6 +136,25 @@ constexpr std::array<Setting,10> settings={{
     {"Rear diameter",Command::RearDiameterReset,Command::RearDiameterDown,Command::RearDiameterUp,&Profile::rear_wheel_diameter_percent,false,100},
     {"Rear wheel width",Command::RearWheelWidthReset,Command::RearWheelWidthDown,Command::RearWheelWidthUp,&Profile::rear_wheel_width_percent,false,100}
 }};
+// A drag sends a position in the existing row's discrete range, not a series
+// of +/- commands. Never use a UI-supplied offset, raw profile value or path.
+std::optional<MenuChange> slider_change(std::string_view text) noexcept {
+    if(!text.starts_with("set_") || text.size()<7 || text.size()>9 || text[5]!='_' ||
+       text[4]<'0' || text[4]>'9')return {};
+    const auto index=static_cast<unsigned>(text[4]-'0');
+    unsigned tick{};
+    const auto end=text.data()+text.size();
+    const auto [pos,ec]=std::from_chars(text.data()+6,end,tick);
+    if(ec!=std::errc{} || pos!=end)return {};
+    const auto& row=settings[index];
+    const bool diameter=index%5==3;
+    const int low=row.camber?kMinCamberTenths:row.neutral?kMinWheelScalePercent:kMinAdjustmentMm;
+    const int high=row.camber?kMaxCamberTenths:diameter?kMaxWheelDiameterPercent:
+        row.neutral?kMaxWheelWidthPercent:kMaxAdjustmentMm;
+    const int step=row.camber || row.neutral?1:5;
+    if(tick>static_cast<unsigned>((high-low)/step))return {};
+    return MenuChange{row.reset,low+static_cast<int>(tick)*step};
+}
 void log(vise_log_level_t level, const std::string& message) noexcept {
     if (g.host && g.host->log) g.host->log(g.host->ctx,level,{message.data(),message.size()});
 }
@@ -213,10 +237,15 @@ void poll_ui() {
                 g.ui.acknowledge(request.id);continue;
             }
             const auto it=std::find(command_names.begin(),command_names.end(),request.command);
-            if(it!=command_names.end()) {
-                const auto index=static_cast<std::size_t>(it-command_names.begin());
+            const auto edit=it!=command_names.end()
+                ?std::optional<MenuChange>{{commands[static_cast<std::size_t>(it-command_names.begin())]}}
+                :slider_change(request.command);
+            if(edit) {
                 std::lock_guard lock(g.mutex);
-                if(g.queue.size()<64) g.queue.push_back({commands[index],request.generation});
+                if(edit->absolute && !g.queue.empty() && g.queue.back().generation==request.generation &&
+                   g.queue.back().command.command==edit->command && g.queue.back().command.absolute)
+                    g.queue.back().command=*edit;
+                else if(g.queue.size()<64) g.queue.push_back({*edit,request.generation});
                 else g.feedback="Too many pending changes; try again.";
             }else g.feedback="Unknown UI command ignored.";
             g.ui.acknowledge(request.id);
@@ -644,7 +673,7 @@ void discover_nearby_saved_vehicles(){
     }catch(const std::exception& e){if(!g.discovery_error)log(VISE_LOG_WARN,std::string("VI-Stance nearby discovery deferred: ")+e.what());g.discovery_error=true;}
 }
 #include "airfit_runtime.inl"
-void execute(Command cmd) {
+void execute(Command cmd,std::optional<int> absolute={}) {
     if (!g.identity) return;
     // Do not cancel a running transition, touch geometry or save a preset.
     if(cmd==Command::DriftSteering){
@@ -675,7 +704,11 @@ void execute(Command cmd) {
     }
     if(cmd==Command::Save || cmd==Command::Erase)g.discovery_dirty=true;
     if(cmd!=Command::Save && cmd!=Command::Capture && cmd!=Command::Status && !g.air.config.is_static())cancel_air_to_current();
-    switch(cmd) {
+    if(absolute){
+        const auto row=std::find_if(settings.begin(),settings.end(),[&](const Setting& r){return r.reset==cmd;});
+        if(row==settings.end())return;
+        g.pending.*(row->field)=*absolute;
+    }else switch(cmd) {
     case Command::FrontDiameterUp:g.pending.front_wheel_diameter_percent=std::min(kMaxWheelDiameterPercent,g.pending.front_wheel_diameter_percent+1);break;
     case Command::FrontDiameterDown:g.pending.front_wheel_diameter_percent=std::max(kMinWheelScalePercent,g.pending.front_wheel_diameter_percent-1);break;
     case Command::FrontDiameterReset:g.pending.front_wheel_diameter_percent=100;break;
@@ -751,7 +784,7 @@ void VISE_CALL on_tick(void*, double dt) {
         g.ui_poll+=dt;g.elapsed+=dt;
         g.discovery_elapsed+=dt;
         if(g.ui_poll>=0.02){g.ui_poll=0;poll_ui();}
-        std::deque<SelectedCommand<Command>> batch;
+        std::deque<SelectedCommand<MenuChange>> batch;
         { std::lock_guard lock(g.mutex); batch.swap(g.queue); }
         poll_air_keys();
         if (g.elapsed<0.5 && batch.empty() && g.air_queue.empty()) {tick_airfit(dt);publish_ui();return;}
@@ -773,7 +806,7 @@ void VISE_CALL on_tick(void*, double dt) {
         publish_ui();
         for (const auto& command:batch) {
             const auto disposition=execute_selected(g.selection,command,
-                [](Command action) { execute(action); },
+                [](MenuChange action) { execute(action.command,action.absolute); },
                 [](const char* error) {
                     g.feedback="Change could not be applied. Your prepared values are retained.";
                     log(VISE_LOG_ERROR,std::string("VI-Stance command refused; prepared values retained: ")+error);
@@ -804,7 +837,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
         if (const auto rc=api.check();rc!=VISE_OK) return rc;
         if (!api.has_capability("script_tick")) return VISE_ERR_NOT_SUPPORTED;
         if (g.host) return VISE_ERR_ALREADY_REGISTERED;
-        if (const auto rc=vise::fill_info(info,"vi-stance","0.8.7-alpha.1","TeamX");rc!=VISE_OK) return rc;
+        if (const auto rc=vise::fill_info(info,"vi-stance","0.8.8-alpha.1","TeamX");rc!=VISE_OK) return rc;
         g.home=module_home(); g.store=std::make_unique<ProfileStore>(g.home/"profiles");
         g.air_store=std::make_unique<AirfitStore>(g.home/"airlift");
         try{g.air_bindings=g.air_store->load_bindings();}catch(const std::exception& e){log(VISE_LOG_WARN,e.what());}

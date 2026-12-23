@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.8.8-alpha.1 — Apex F6 panel
+
+- Replace the scrolling F6 panel with Stance, Presets, Suspension and Options.
+- Select an axle and drag its sliders, fine-tune with minus/plus or reset just one row.
+- Scale the HUD and hit targets together. Support foreground mouse input on
+  LMB runners without XInput, including the Frame Generation path.
+- Keep existing profiles and binds compatible. Include the optional phone app in the ZIP.
+
 ## v0.8.7-alpha.1 — F6 with Frame Generation and Shop access
 
 - F6 now falls back to native game sprites when no DX12 HUD callback arrives,

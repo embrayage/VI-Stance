@@ -38,7 +38,7 @@ vise_status_t VISE_CALL native(void*,uint64_t hash,vise_native_ctx_v1* ctx){
     else if(hash==vise::natives::VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING)ctx->returns[0]=engine_running;
     return VISE_OK;
 }
-int VISE_CALL begin(void*,const char* title,float,float,float,float,uint32_t){check(std::string(title)=="VI-Stance 0.8.7-alpha.1","Wrong window title");++windows;return 1;}
+int VISE_CALL begin(void*,const char* title,float,float,float,float,uint32_t){check(std::string(title)=="VI-Stance 0.8.8-alpha.1","Wrong window title");++windows;return 1;}
 void VISE_CALL end(void*){}
 void VISE_CALL text(void*,const char* value){labels.emplace_back(value);}
 int VISE_CALL button(void*,const char* label){++buttons;labels.emplace_back(label);if(press==label){press.clear();return 1;}return 0;}
@@ -313,7 +313,7 @@ int wmain(int argc,wchar_t** argv){
         };
         g.pending.front_height_mm=25;apply_pending();publish_ui();drawn.clear();
         pointer_frame(3,0,0,0,0,0,0);
-        check(drawn.contains("Save profile") && drawn.contains("VI-Stance 0.8.7-alpha.1"),"Independent HUD did not render buttons/title");
+        check(drawn.contains("Save profile") && drawn.contains("Stance") && drawn.contains("Ride height"),"Independent HUD did not render buttons/title");
         const auto [sx,sy]=drawn.at("Save profile");
         pointer_frame(11,sx+2,sy+2,1,0,sx+2,sy+2);
         pointer_frame(3,sx+2,sy+2,1,1,sx+2,sy+2);
@@ -329,10 +329,18 @@ int wmain(int argc,wchar_t** argv){
         lua_tick(lua_user,.05);on_tick(nullptr,.05);
         check(g.store->load({schafter,"UI CAR B"})->front_height_mm==30,"Pointer did not work after releasing Ctrl");
         check(drawn.contains("Benefactor Schafter S") && !drawn.contains("Vehicle: UI CAR B"),"Incorrect HUD model label");
+        // Logical panel width 354, 16 px margin, 1.15x overlay at 1200p.
+        // Drag height through the full range and check the real command transport.
+        pointer_frame(11,1516,275,5,4,1516,275);
+        lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        check(g.pending.front_height_mm==-200,"Slider press did not set minimum height");
+        pointer_frame(3,1882,275,5,5,1516,275);
+        lua_tick(lua_user,.05);on_tick(nullptr,.05);
+        check(g.pending.front_height_mm==200,"Slider release did not set maximum height");
         check(sx>1300,"F6 not anchored at top right");
-        pointer_frame(3,sx,100,4,4,sx+2,sy+2,0,540);drawn.clear();
-        pointer_frame(3,sx,100,4,4,sx+2,sy+2,-2400,540);
-        check(drawn.contains("Close"),"Wheel scrolling did not reach the bottom on a short window");
+        pointer_frame(3,sx,100,5,5,sx+2,sy+2,0,540);drawn.clear();
+        pointer_frame(3,sx,100,5,5,sx+2,sy+2,-2400,540);
+        check(drawn.contains("Save profile") && drawn.contains("Ride height"),"Apex did not fit a short window");
         publish_ui(); // return to the native-bridge headless fixture path
         lua_tick(lua_user,0.05);press="Close##stance";dispatch(0);lua_tick(lua_user,0.05);on_tick(nullptr,0.05);
         check(!g.input.active(GetTickCount64()),"UI Close did not release gameplay");
@@ -352,6 +360,6 @@ int wmain(int argc,wchar_t** argv){
         check(!g.input.active(GetTickCount64()),"Shutdown left gameplay input blocked");
         for(const auto& message:messages)check(message.find("Luau load failed")==std::string::npos && message.find("Luau UI failed")==std::string::npos,"Lua script/runtime reported an error");
         if(broken_phone)check(std::any_of(messages.begin(),messages.end(),[](const auto& text){return text.find("optional phone disabled; F6 remains available")!=std::string::npos;}),"Phone-failure isolation was not actually exercised");
-        std::cout<<"PASS: unmodified VISE Lua + actual UI/backend; independent HUD mouse clicks, Ctrl/drag rejection, scroll, Airfit, ten controls, stale selection and leases; no game/GPU\n";
+        std::cout<<"PASS: unmodified VISE Lua + actual UI/backend; independent HUD mouse clicks, Ctrl/drag rejection, slider position, Airfit, ten controls, stale selection and leases; no game/GPU\n";
     }catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<'\n';return 1;}
 }

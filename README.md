@@ -1,11 +1,19 @@
 # VI-Stance
 
-## v0.8.7-alpha.1 — F6 with Frame Generation and Shop access
+## v0.8.8-alpha.1 — Apex F6 panel
 
-**[Download the Windows x64 ZIP](https://github.com/embrayage/VI-Stance/releases/download/v0.8.7-alpha.1/VI-Stance-v0.8.7-alpha.1-windows-x64.zip)**
+**[Download the Windows x64 ZIP](https://github.com/embrayage/VI-Stance/releases/download/v0.8.8-alpha.1/VI-Stance-v0.8.8-alpha.1-windows-x64.zip)**
 
-The compact F6 panel shows the vehicle name instead of the plate. It switches
-to the game's HUD when VISE skips the DX12 overlay for frame generation.
+Press **F6** to open the compact panel in the top-right corner.
+
+- **Stance**: select Front axle or Rear axle. Drag a slider, use the minus/plus buttons for precise steps or click the curved arrow to reset just one value.
+- **Presets**: save, apply or bind any of the three slots.
+- **Suspension**: choose Airfit or Static. Set automatic states, order and duration in Airfit.
+- **Options**: Drift and axle grip, Shop access, Reset all and Delete profile.
+
+![Apex F6 panel, rear axle (offline HUD preview)](docs/apex.png)
+
+Reload and Save profile are always available. The panel supports Frame Generation.
 No modified VISE files or changes to frame generation settings are needed.
 Extract both folders from the ZIP for the panel and optional phone app.
 For F6 only, keep `plugins/` and the three `scripts/lib/vi_stance_*` files.
@@ -13,7 +21,7 @@ See [phone setup](#phone-app-optional) for the optional phone files.
 
 ### Shop access
 
-Use **F6 → Shop access: ON** while driving, before approaching a Pay 'n' Spray.
+Use **F6 → Options → Shop access** while driving, before approaching a Pay 'n' Spray.
 Leave it on while using the game's own registration and Mod Shop menus.
 The experimental switch follows the driver's current vehicle until disabled
 or the game is restarted. It does not mark a vehicle as owned, create missing
@@ -22,8 +30,8 @@ mod kits, change the vehicle model or write into a story save. See
 
 ## v0.8.6-alpha.1 — Drift mode and independent axle grip
 
-Open **F6** in a supported four-wheel car and toggle **Drift mode** below
-the profile buttons. This temporary setting uses steering and traction
+Open **F6** in a supported four-wheel car and toggle **Drift mode** under
+**Options**. This temporary setting uses steering and traction
 values measured on a Drift-equipped Vectre. Adjust **Front peak grip**
 and **Rear peak grip** independently (0.50 to 2.50, step 0.05). RESET
 returns just that axle to 1.15. Drift is separate from Airfit, Static,
@@ -108,7 +116,7 @@ remain separate, non-preset settings.
 - Optional automatic stopped/moving presets, with hysteresis and a stop delay.
 - Native stopped/moving suspension height is compensated instead of stacking
   another height animation on top of Airfit.
-- F6 opens a clickable, scrollable panel. Hold **Ctrl** for camera movement;
+- F6 opens a clickable, tabbed panel. Hold **Ctrl** for camera movement;
   release Ctrl to resume UI interaction. Gameplay actions remain locked.
 - Official VISE and runner files stay unchanged. No sound effect is included.
 
@@ -121,7 +129,7 @@ See [Airfit behavior and storage](docs/airfit.md), [changelog](CHANGELOG.md) and
 
 ## Features
 
-- Ten rows on cars, six on bikes, each with **RESET | - | +** and its current value:
+- Five settings per axle on cars, three on bikes, each with a slider, reset and **- / +** and its current value:
   height, camber, track, wheel diameter and wheel width, independently for each axle.
 - Height and total track width: **5 mm steps**, -200 to +200 mm.
 - Camber: **0.1-degree steps**, -15.0 to +15.0 degrees.
@@ -165,7 +173,7 @@ The current bootstrap uses the standard `plugins/` and `scripts/` runner layout.
 2. If you installed v0.5's modified menu, **restore the official VISE Menu**
    from VISE's own release or your original backup. Keep its personal settings.
 3. Install VISE's official Luau plugin and enable the settings above.
-4. Extract both folders from `VI-Stance-v0.8.7-alpha.1-windows-x64.zip` into the runner executable
+4. Extract both folders from `VI-Stance-v0.8.8-alpha.1-windows-x64.zip` into the runner executable
    directory, normally `Larp/bin/`.
 5. Launch normally and press **F6** to open VI-Stance.
 
@@ -195,26 +203,23 @@ Other mods/scripts are not replaced. Do not copy development test executables
 or old fake/modified menu binaries into your installation.
 
 **F6 and frame generation:** leave VISE's frame generation compatibility mode
-on its default. If VISE stops drawing the DX12 overlay, the panel uses the
-game's own HUD automatically (look for **Game HUD**). This path needs the
-three files above, not the phone app. Hover over the top-right panel and
-scroll to reach the lower controls. See [F6 rendering](docs/ui.md#f6-rendering).
+on its default. The native panel needs the three HUD files above, not the phone
+app. It also works when VISE skips the DX12 overlay. See [F6 rendering](docs/ui.md#f6-rendering).
 
 ## Controls
 
 - **F6**: open/close the dedicated VI-Stance window; **Escape / gamepad B** closes.
-- **Up/Down / D-pad**: choose a setting or profile action.
-- **Left/Right / D-pad**: decrease/increase the selected setting (hold to repeat).
+- **Up/Down / D-pad**: move between the tabs row, axle selector, settings and actions.
+- **Left/Right / D-pad**: change tab or axle, or adjust the selected setting (hold to repeat).
 - **Enter / gamepad A**: RESET the selected setting, or run the selected profile action.
 - **Ctrl+S**: save the current vehicle's profile.
-- **Mouse**: click UI buttons; **wheel**: scroll; **hold Ctrl**: camera.
-- **Save Preset 1/2/3**: save an Airfit slot. **Apply** or a configured bind recalls it.
+- **Mouse**: click buttons or drag sliders; **hold Ctrl**: camera.
+- **Presets → Save**: save an Airfit slot. **Apply** or a configured bind recalls it.
 - Profile deletion requires a second confirmation.
 
 Keyboard/gamepad navigation is independent of the VISE trainer menu. Mouse
 clicks use the panel's own HUD hitboxes, without opening the trainer. Hold Ctrl
-for camera motion; release it to return to the panel. The mouse wheel scrolls
-the panel if it exceeds the window height. The game input lock does not modify
+for camera motion; release it to return to the panel. The game input lock does not modify
 MNK bindings or VISE components. F6 is reserved at the actual game window as
 well as the host import boundary, preventing the runner's capture shortcut
 from toggling alongside our panel. Closing the

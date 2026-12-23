@@ -2,7 +2,7 @@
 
 ## Shop access
 
-The **Shop access** switch in F6 starts OFF. When enabled it checks the player's driven vehicle
+The **Shop access** switch in F6 → Options starts OFF. When enabled it checks the player's driven vehicle
 independently of stance, plate changes, profile availability and wheel count.
 It clears PVBlocked independently on the vehicle and its mod kit, and the
 no-respray flag when present. It leaves installed parts and trackers alone.
@@ -25,7 +25,7 @@ the VISE log for `VI-Stance shop access:`.
 
 ## Drift mode (F6, cars only)
 
-The button below the profile actions applies the Vectre's Drift steering lock
+The Drift mode switch in Options applies the Vectre's Drift steering lock
 (1.31 radians, about 75.1 degrees), traction bias (0.5245), low-speed loss
 multiplier (0), road peak/sliding grip (1.15/1.30) and off-road peak/sliding
 grip (1.05/1.23). It does not install a shop kit or change suspension, engine,
@@ -63,17 +63,18 @@ The header shows the selected vehicle name, not a plate number. The name is
 for display only; switching vehicles still invalidates pending edits.
 
 VI-Stance does not modify or distribute VISE core, VISE Menu or VISE Luau.
-The normal path renders through `vise.ui.on_hud` and overlay draw primitives.
-VISE 0.9.1 may bind this API without ever calling it when frame generation
-safe mode skips the DX12 hook. If there has been no HUD callback for 180 ms,
-the same panel can be drawn on the Luau game tick using native sprites.
+Apex prefers the native sprite atlas when VISE exposes its game UI and natives.
+The panel runs on the script tick even if VISE 0.9.1 skips the DX12 overlay
+in frame generation safe mode. The same layout supports overlay primitives
+via `vise.ui.on_hud` when the atlas is unavailable. If overlay callbacks
+stop for 180 ms, the script can also switch to the game HUD.
 One renderer owns input per opening. The next opening checks again.
 If drawing fails, the panel releases the input lease. The game path requires
 VISE picture loading and native calls, but not the phone or the UI kit.
 
 Keep the three `scripts/lib/vi_stance_*` files together. Do not confuse
 them with the optional phone files whose names begin with `vise_stance_`.
-The fallback logs `VI-Stance F6: game HUD active` in the VISE log.
+The native path logs `VI-Stance F6: game HUD active` in the VISE log.
 No change to `frame_gen_compat` is needed.
 
 The atlas packs static labels as individual sprites to stay within the
@@ -82,7 +83,7 @@ the checked-in font assets from the repository root on Windows, compile
 `tools/HudAtlas.cs` with the .NET Framework C# compiler and System.Drawing,
 then run the resulting tool from that root. The game does not need .NET.
 Run `python tools/test_f6_hud.py <path-to-luau-cli>` to test the no-overlay
-path, including click alignment, Ctrl, scrolling and input release.
+path, including click alignment, Ctrl, tabs, slider dragging and input release.
 
 The panel owns its pointer, layout and hitboxes: official VISE
 does not forward ImGui mouse-button events to a HUD while its main overlay is
@@ -90,6 +91,20 @@ hidden. No shared ImGui context/bridge is replaced. A native-widget fallback is
 retained for hosts without the pointer backend. F6 and keyboard/gamepad navigation use official
 `vise.input` polling. The standard VISE overlay and Luau watcher must be enabled.
 The original trainer menu can remain installed unchanged.
+
+## Apex controls
+
+The Stance tab displays one axle at a time. Move to the tabs or axle selector
+with Up/Down, then use Left/Right to switch. A curved arrow resets just its row.
+The footer actions reload or save the vehicle profile, not a preset slot.
+The Presets tab has separate Apply, Save, Bind and Clear controls per slot.
+Airfit and Static are under Suspension. Options contains Drift, Shop access,
+Reset all and Delete profile. Motorbikes omit unsupported adjustments.
+
+Dragging sends `set_<row>_<tick>` with a zero-based row (front then rear)
+and a discrete position. The backend checks the limits and step before
+applying it through the same selection and bike guards as a button edit.
+A drag is cancelled on Ctrl, loss of focus, vehicle change or resize.
 
 ## Backend bridge
 
@@ -148,10 +163,9 @@ F6 opens/closes the panel. Up/Down selects rows/actions, Left/Right adjusts,
 Enter/A resets the selected field or runs an action, Escape/B closes and Ctrl+S
 saves. Delete needs confirmation. Keys do not change runner MNK configuration.
 The mouse operates panel buttons by default. Hold Ctrl for camera motion, release
-Ctrl to return to the UI. Wheel scrolling makes all controls accessible in short
-windows. Software cursor and hitboxes do not depend on the trainer being visible.
+Ctrl to return to the UI. The panel scales to fit short windows. Software cursor and hitboxes do not depend on the trainer being visible.
 Clicks require a press and release on the same visible button; Ctrl, focus changes
-and panel entry cancel pending clicks. In-game verification of dev.2 is pending.
+and panel entry cancel pending clicks.
 
 ### Gameplay input lock (0.6.1)
 

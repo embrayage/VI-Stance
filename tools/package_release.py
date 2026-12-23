@@ -9,7 +9,7 @@ import zipfile
 
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--version', default='v0.8.7-alpha.1')
+parser.add_argument('--version', default='v0.8.8-alpha.1')
 parser.add_argument('--binary', type=Path, default=root/'build/Release/vi-stance.asi')
 parser.add_argument('--out', type=Path, default=root/'dist')
 parser.add_argument('--phone-assets',type=Path,default=root/'build/phone-assets',help='Matching atlases/tables prepared with tools/fetch_phone_assets.py')
@@ -32,6 +32,7 @@ files = {
     'plugins/vi-stance/licenses/VISE-MIT.txt': root/'vendor/VISE/LICENSE',
     'plugins/vi-stance/docs/profiles.md': root/'docs/profiles.md',
     'plugins/vi-stance/docs/geometry.md': root/'docs/geometry.md',
+    'plugins/vi-stance/docs/apex.png': root/'docs/apex.png',
     'plugins/vi-stance/docs/ui.md': root/'docs/ui.md',
     'plugins/vi-stance/docs/airfit.md': root/'docs/airfit.md',
     'plugins/vi-stance/ui/vi_stance.luau': root/'ui/vi_stance.luau',

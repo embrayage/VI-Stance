@@ -26,145 +26,17 @@ local state = { online = false, selected = false, loaded = false, applied = fals
 local nativeUI = vise.ui
 local drawPanel, gameHUD
 local lastHudAt, useGame, announced = -10, false, false
-local panel = {}
-local canvas = nil
-local colors = {}
-local pointerRelease, pointerWheel, pointerReady = 0, 0, false
-local scroll, contentHeight, lastSelected = 0, 0, 1
+local tryAtlas=false
+local panel = vise.ui
+local pointerReady = false
 local function pointerMode()
-    return state.pointer and bit32.band(state.pointer.flags, 1) ~= 0
-end
-local function dimensions(text)
-    local ok, w, h = pcall(nativeUI.measure_text, text)
-    if ok and type(w) == "number" and type(h) == "number" then return w, h end
-    return #text * 7.5, 15
-end
-panel.measure_text = dimensions
-local function colorOf(name, fallback)
-    for i = #colors, 1, -1 do if colors[i][1] == name then return colors[i][2] end end
-    return fallback
-end
-function panel.push_color(name, r, g, b, a)
-    if not pointerMode() then return nativeUI.push_color(name,r,g,b,a) end
-    table.insert(colors,{name,{r,g,b,a}})
-end
-function panel.pop_color(count)
-    if not pointerMode() then return nativeUI.pop_color(count) end
-    for _ = 1, count do table.remove(colors) end
-end
-local function item(w,h)
-    local c = canvas
-    local x,y = c.left,c.nextY
-    if c.inline and c.lastX+c.lastW+7+w <= c.left+c.width-20 then
-        x,y = c.lastX + c.lastW + 7,c.lastY
-    end
-    c.inline=false
-    c.lastX,c.lastY,c.lastW=x,y,w
-    c.nextY=math.max(c.nextY,y+h+3)
-    return x,y
-end
-local function command(kind, ...)
-    table.insert(canvas.commands,{kind,...})
-end
-function panel.same_line()
-    if not canvas then return nativeUI.same_line() end
-    canvas.inline=true
-end
-function panel.text(text)
-    if not canvas then return nativeUI.text(text) end
-    local w,h=dimensions(text)
-    local x,y=item(w,h)
-    if canvas.follow and string.sub(text,1,1)==">" then canvas.followY=y end
-    command("text",x,y,text,colorOf("text",{0.90,0.93,1,1}))
-end
-function panel.separator()
-    if not canvas then return nativeUI.separator() end
-    local x,y=item(canvas.width-20,4)
-    command("line",x,y+2,x+canvas.width-20,y+2,{0.14,0.36,0.46,0.8})
-end
-function panel.button(label)
-    if not canvas then return nativeUI.button(label) end
-    local text=string.gsub(label,"##.*","")
-    local w,h=dimensions(text)
-    w,h=w+14,h+5
-    local x,y=item(w,h)
-    local c,p=canvas,state.pointer
-    local screenY=y-c.scroll
-    local function inside(px,py)
-        return px>=x and px<x+w and py>=screenY and py<screenY+h and py>=c.top+27 and py<c.bottom-4
-    end
-    local hover=c.interactive and inside(p.x,p.y)
-    command("rect",x,y,w,h,colorOf(hover and "button_hover" or "button",{0.08,0.19,0.27,1}))
-    command("text",x+7,y+2,text,colorOf("text",{0.9,0.93,1,1}))
-    if c.follow and string.sub(text,1,1)==">" then c.followY=y end
-    -- Require press AND release on the same button. Ctrl/focus/menu entry
-    -- resets the release watermark; a held camera click cannot activate UI.
-    return c.click and p.release==p.press and inside(p.px,p.py) and inside(p.x,p.y)
-end
-function panel.checkbox(label,value)
-    if not canvas then return nativeUI.checkbox(label,value) end
-    local changed=panel.button((value and "[x] " or "[ ] ")..label)
-    if changed then return not value,true end
-    return value,false
-end
-function panel.window(title,draw,options)
-    if not pointerMode() then return nativeUI.window(title,draw,options) end
     local p=state.pointer
-    local width=math.min(504,math.max(300,p.width-36))
-    local x,y=math.max(0,p.width-width-18),18
-    local height=math.max(160,math.floor(p.height*0.76))
-    local interactive=state.online and bit32.band(p.flags,2)~=0 and bit32.band(p.flags,4)==0
-    if not interactive or not pointerReady then pointerRelease=p.release pointerWheel=p.wheel end
-    local click=interactive and pointerReady and p.release~=0 and p.release~=pointerRelease
-    if interactive and p.x>=x and p.x<x+width and p.y>=y and p.y<y+height then
-        scroll=math.clamp(scroll-(p.wheel-pointerWheel)/120*66,0,math.max(0,contentHeight-height+32))
-    end
-    pointerRelease,pointerWheel,pointerReady=p.release,p.wheel,interactive
-    local c={commands={},left=x+10,top=y,width=width,nextY=y+34,bottom=y+height,scroll=scroll,
-        interactive=interactive,click=click,follow=selected~=lastSelected}
-    canvas=c
-    draw()
-    canvas=nil
-    contentHeight=c.nextY-y+8
-    height=math.min(height,contentHeight)
-    if c.followY then
-        if c.followY-scroll<y+32 then scroll=c.followY-y-32
-        elseif c.followY-scroll>y+height-35 then scroll=c.followY-y-height+35 end
-    end
-    lastSelected=selected
-    scroll=math.clamp(scroll,0,math.max(0,contentHeight-height))
-    nativeUI.draw_rect(x,y,width,height,0.035,0.055,0.09,0.97,5)
-    nativeUI.draw_rect(x,y,width,25,0.06,0.19,0.30,1,4)
-    nativeUI.draw_text(x+10,y+5,title,0.90,0.96,1,1)
-    if useGame then nativeUI.draw_text(x+width-104,y+3,"Game HUD",0.48,0.86,1,1) end
-    -- The public clip API is optional on older official VISE. Per-item
-    -- clipping below still keeps hitboxes and drawing within the viewport.
-    local clipped=false
-    if nativeUI.push_clip_rect then clipped=pcall(nativeUI.push_clip_rect,x,y+27,width,height-31,true) end
-    for _,v in ipairs(c.commands) do
-        local sy=v[3]-c.scroll
-        if sy>=y+27 and sy<y+height-4 then
-            if v[1]=="rect" then nativeUI.draw_rect(v[2],sy,v[4],v[5],table.unpack(v[6]))
-            elseif v[1]=="text" then nativeUI.draw_text(v[2],sy,v[4],table.unpack(v[5]))
-            else nativeUI.draw_line(v[2],sy,v[4],v[5]-c.scroll,table.unpack(v[6])) end
-        end
-    end
-    if clipped then nativeUI.pop_clip_rect(1) end
-    if contentHeight>height then
-        local bar=math.max(20,(height-32)*(height-32)/contentHeight)
-        local by=y+28+(height-36-bar)*scroll/math.max(1,contentHeight-height)
-        nativeUI.draw_rect(x+width-5,by,3,bar,0.14,0.64,0.83,0.9,1)
-    end
-    if interactive and useGame then
-        nativeUI.cursor(p.x,p.y)
-    elseif interactive then
-        nativeUI.draw_line(p.x,p.y,p.x+4,p.y+17,1,1,1,1)
-        nativeUI.draw_line(p.x,p.y,p.x+13,p.y+10,1,1,1,1)
-        nativeUI.draw_line(p.x+4,p.y+17,p.x+7,p.y+10,1,1,1,1)
-        nativeUI.draw_line(p.x+7,p.y+10,p.x+13,p.y+10,1,1,1,1)
-    end
+    -- Bit 0 describes full input filtering (including XInput). LMB may
+    -- have only bit 1: a valid foreground client and mouse coordinates.
+    -- Drawing and hit testing do not depend on a gamepad import.
+    return p and (bit32.band(p.flags,1)~=0 or
+        (bit32.band(p.flags,2)~=0 and p.width>0 and p.height>0))
 end
-
 local carRows = {
     {label = "Front ride height", key = "front_height", camber = false},
     {label = "Front camber", key = "front_camber", camber = true},
@@ -374,6 +246,331 @@ local function repeatInput(key, pad)
     return false
 end
 
+local function bindName(binding)
+    local key, mods = binding[1], binding[2]
+    if key == 0 then return "Unbound" end
+    local name
+    if key >= 48 and key <= 90 then name = string.char(key)
+    elseif key >= 112 and key <= 135 then name = "F" .. tostring(key - 111)
+    elseif key >= 96 and key <= 105 then name = "Num" .. tostring(key - 96)
+    else name = ({[8]="Backspace",[9]="Tab",[13]="Enter",[27]="Esc",[32]="Space",[37]="Left",[38]="Up",[39]="Right",[40]="Down",[46]="Delete"})[key] or ("VK " .. tostring(key)) end
+    return (bit32.band(mods,1) ~= 0 and "Ctrl+" or "") .. (bit32.band(mods,2) ~= 0 and "Shift+" or "") .. (bit32.band(mods,4) ~= 0 and "Alt+" or "") .. name
+end
+
+-- Apex: one logical coordinate space for the graphics and the hit targets.
+-- The game HUD scales the pointer in begin(); the overlay uses client pixels.
+local tabs={"Stance","Presets","Suspension","Options"}
+local ranges={
+    {"Ride height",-200,200,5}, {"Camber",-150,150,1}, {"Track width",-200,200,5},
+    {"Diameter",75,120,1}, {"Wheel width",75,150,1},
+}
+local ink,muted,mint={.96,.98,1},{.67,.73,.80},{.33,.875,.78}
+local base,well,over,rule={.067,.094,.125},{.11,.15,.19},{.19,.25,.32},{.18,.225,.275}
+local dark,danger={.025,.105,.105},{1,.48,.48}
+local page,axle,focus=1,1,"front_height"
+local nav,keyboard={},false
+local serial,drag,viewportW,viewportH=0,nil,0,0
+local feedbackAt,previousFeedback=-10,""
+
+local function changePage(n)
+    page=(n-1)%4+1
+    focus="tabs"
+    confirmDelete=false
+    pointerReady=false
+    drag=nil
+    nav={}
+end
+local function activate(cmd)
+    if cmd~="erase" then confirmDelete=false end
+    if cmd=="close" then visible=false
+    elseif cmd=="erase" then action(4)
+    elseif cmd=="tabs" then changePage(page+1)
+    elseif cmd=="axles" then axle=3-axle
+    elseif cmd then enqueue(cmd) end
+end
+local function apexKeys()
+    local delta=repeatInput("DOWN","DPAD_DOWN") and 1 or (repeatInput("UP","DPAD_UP") and -1 or 0)
+    local step=repeatInput("RIGHT","DPAD_RIGHT") and 1 or (repeatInput("LEFT","DPAD_LEFT") and -1 or 0)
+    local enter=vise.input.just_pressed("ENTER") or vise.input.pad_just_pressed("A")
+    if delta==0 and step==0 and not enter then return end
+    if #nav==0 or drag then return end
+    keyboard=true
+    local index=1
+    for i,item in ipairs(nav) do if item.id==focus then index=i break end end
+    if delta~=0 then
+        index=(index-1+delta)%#nav+1
+        confirmDelete=false
+    end
+    local item=nav[index]
+    focus=item.id
+    if step~=0 and focus=="tabs" then changePage(page+step)
+    elseif step~=0 and focus=="axles" then axle=3-axle
+    elseif step~=0 and item.minus then activate(step<0 and item.minus or item.plus)
+    elseif enter then activate(item.command) end
+end
+
+local function drawApex()
+    local p,air=state.pointer,state.air
+    if p.width<=0 or p.height<=0 then pointerReady=false return end
+    local k=useGame and 1 or math.min(p.width/386,p.height/612,1.15)
+    local left,top=p.width-370*k,16*k
+    local mx,my=(p.x-left)/k,(p.y-top)/k
+    local px,py=(p.px-left)/k,(p.py-top)/k
+    local input=state.online and bit32.band(p.flags,6)==2 and air.capture==0
+    if not input or not pointerReady or p.width~=viewportW or p.height~=viewportH then
+        serial=p.press
+        drag=nil
+    end
+    viewportW,viewportH=p.width,p.height
+    pointerReady=input
+    local fresh=input and p.press~=serial
+    local released=p.press==p.release
+    local clicked=fresh and released
+    if fresh then keyboard=false end
+    local nextNav,command={},nil
+    local function hit(x,y,w,h)
+        local hover=input and mx>=x and mx<x+w and my>=y and my<y+h
+        local start=px>=x and px<x+w and py>=y and py<y+h
+        return hover,clicked and hover and start,start
+    end
+    local function rect(x,y,w,h,c,r)
+        if w<=0 then return end
+        nativeUI.draw_rect(left+x*k,top+y*k,w*k,h*k,c[1],c[2],c[3],1,(r or 0)*k)
+    end
+    local function text(x,y,s,c,size,align,limit)
+        local width,height=nativeUI.measure_text(s)
+        size=size or 13
+        c=c or ink
+        width,height=width or #s*7,height or 15
+        if useGame then
+            if limit and width>0 then size=math.min(size,limit*16/width) end
+            width,height=width*size/16,21*size/16
+        elseif limit and width>limit*k then
+            while #s>1 and width>limit*k do
+                local tail=#s
+                while tail>1 and bit32.band(string.byte(s,tail),192)==128 do tail-=1 end
+                s=string.sub(s,1,tail-1)
+                width=nativeUI.measure_text(s.."...")
+            end
+            s..="..."
+        end
+        local sx=left+x*k-width*(align or 0)
+        if useGame then nativeUI.draw_text(sx,top+y*k-height/2,s,c[1],c[2],c[3],1,size)
+        else nativeUI.draw_text(sx,top+y*k-height/2,s,c[1],c[2],c[3],1) end
+    end
+    local function icon(id,x,y,c,size)
+        size=size or 16
+        if useGame then
+            nativeUI.icon(id,x+left-size/2,y+top-size/2,size,c[1],c[2],c[3])
+        elseif id==13 then rect(x-size/2,y-size/2,size,size,c,size/2)
+        else
+            local glyph=({[0]="H","/","<>","O","W","F","R","R","-","+","x","S","~"})[id]
+            text(x,y,glyph,c,size,.5)
+        end
+    end
+    local function item(id,y,cmd,minus,plus)
+        table.insert(nextNav,{id=id,command=cmd,minus=minus,plus=plus})
+        if keyboard and focus==id then rect(7,y-8,3,16,mint) end
+    end
+    local function button(x,y,w,h,label,cmd,active,symbol,color)
+        item(cmd,y+h/2,cmd)
+        local hover,click=hit(x,y,w,h)
+        if click then command=cmd end
+        local hot=hover or (keyboard and focus==cmd)
+        rect(x,y,w,h,active and mint or hot and over or well,6)
+        local fg=active and dark or color or ink
+        if symbol then icon(symbol,x+w/2-(label=="Reload" and 24 or 38),y+h/2,fg) end
+        text(x+w/2+(symbol and 10 or 0),y+h/2,label,fg,13,.5,w-(symbol and 32 or 8))
+    end
+    local function adjust(y,label,id,value,minus,plus,reset,symbol)
+        item(id,y,reset,minus,plus)
+        if symbol then icon(symbol,26,y,ink) end
+        text(symbol and 42 or 18,y,label,ink,13.5,0,symbol and 132 or 154)
+        for i,cmd in ipairs({reset or false,minus,plus}) do
+            if cmd then
+                local x=({194,227.5,321.5})[i]
+                local hover,click=hit(x-15,y-16,30,32)
+                if i~=1 or hover then rect(x-14.5,y-14.5,29,29,hover and over or well,7) end
+                icon(i+6,x,y,hover and mint or (i==1 and muted or ink))
+                if click then command=cmd focus=id end
+            end
+        end
+        text(274.5,y,value,mint,13,.5,60)
+    end
+    local function toggle(y,label,on,cmd)
+        item(cmd,y,cmd)
+        local hover,click=hit(18,y-18,318,36)
+        if click then command=cmd end
+        text(18,y,label,hover and mint or ink,14)
+        rect(292,y-11,44,22,on and mint or over,10)
+        icon(13,on and 325 or 303,y,on and dark or ink,16)
+    end
+
+    rect(0,0,354,580,rule,14)
+    rect(1,1,352,578,base,13)
+    if useGame then nativeUI.logo(left+18,top+18)
+    else text(18,30,"VI",mint,19) text(42,30,"STANCE",ink,19) end
+    local hover,click=hit(305,12,34,34)
+    icon(10,322,29,hover and danger or muted)
+    if click then command="close" end
+    local title=not state.online and "VI-Stance offline" or not state.selected and "Enter a car or motorbike" or
+        (state.name~="" and state.name or "Unknown vehicle")
+    text(18,67,title,ink,15,0,248)
+    icon(air.rigid and 5 or 12,291,67,mint)
+    text(333,67,air.rigid and "Static" or "Airfit",mint,13,1,36)
+    if select(2,hit(276,50,62,34)) then changePage(3) end
+    rect(1,121,352,1,rule)
+    item("tabs",104,"tabs")
+    for i,label in ipairs(tabs) do
+        local x=17+(i-1)*80
+        local hot,choose=hit(x,87,80,35)
+        text(x+40,103,label,(page==i or hot) and mint or muted,13,.5,78)
+        if page==i then rect(x+1,119,78,2,mint) end
+        if choose then changePage(i) end
+    end
+    if page==1 then
+        item("axles",154,"axles")
+        rect(18,136,318,36,well,7)
+        for i,label in ipairs({"Front axle","Rear axle"}) do
+            local x=18+(i-1)*159
+            local hot,choose=hit(x,136,159,36)
+            if choose then axle=i focus="axles" end
+            if axle==i or hot then rect(x+3,139,153,30,over,6) end
+            icon(i+4,x+46,154,axle==i and mint or muted)
+            text(x+89,154,label,axle==i and ink or muted,13.5,.5,85)
+        end
+        local y=198
+        for i,r in ipairs(ranges) do
+            if state.bike and (i==2 or i==3) then continue end
+            local index=(axle-1)*5+i
+            local id=carRows[index].key
+            local ticks=(r[3]-r[2])/r[4]
+            local hot,_,start=hit(12,y+16,330,23)
+            if fresh and start and not drag and state.loaded and state.selected then
+                drag={index=index,serial=p.press}
+                focus=id
+            end
+            local v=state.values[index]
+            if drag and drag.index==index and drag.serial==p.press then
+                local t=math.floor(math.clamp((mx-18)/318,0,1)*ticks+.5)
+                if drag.tick~=t and #pending<30 then
+                    enqueue("set_"..(index-1).."_"..t)
+                    drag.tick=t
+                end
+                v=r[2]+t*r[4]
+            end
+            local value=not state.selected and "--" or (i==2 and string.format("%.1f",v/10)..string.char(194,176)
+                or tostring(v)..(i>=4 and "%" or " mm"))
+            adjust(y,r[1],id,value,id.."_down",id.."_up",id.."_reset",i-1)
+            local length=318*math.clamp((v-r[2])/(r[3]-r[2]),0,1)
+            rect(18,y+23,318,4,rule)
+            rect(18,y+23,length,4,mint)
+            icon(13,18+length,y+25,base,15)
+            icon(13,18+length,y+25,hot and ink or mint,11)
+            y+=66
+        end
+        if state.bike then text(18,419,"Camber and track are unavailable on motorbikes.",muted,13,0,318) end
+    elseif page==2 then
+        for i=1,3 do
+            local y=136+119*(i-1)
+            local saved=bit32.band(air.mask,2^(i-1))~=0
+            local v=air.presets[i]
+            text(18,y+10,"Preset "..i,air.active==i and mint or ink,15)
+            if air.active==i then text(336,y+10,"Active",mint,13,1) end
+            local info="Empty"
+            if saved then
+                info=string.format("F %d mm   /   R %d mm",v[1],v[4])
+                if not state.bike then info..=string.format("    |    %.1f / %.1f deg    |    %d / %d mm",v[2]/10,v[5]/10,v[3],v[6]) end
+            end
+            text(18,y+35,info,muted,12,0,318)
+            button(18,y+55,62,32,"Apply","air_apply_"..i,air.active==i)
+            button(85,y+55,56,32,"Save","air_save_"..i)
+            button(146,y+55,129,32,air.capture==i and "Press a key..." or "Bind: "..bindName(air.binds[i]),"air_bind_"..i)
+            button(280,y+55,56,32,"Clear","air_unbind_"..i)
+            if i<3 then rect(18,y+103,318,1,rule) end
+        end
+        text(18,483,air.capture>0 and "Ctrl / Alt / Shift supported. Esc cancels." or
+            (state.bike and "Front height   /   Rear height" or "Height   /   Camber   /   Track width"),muted,12)
+    elseif page==3 then
+        button(18,136,155,36,"Airfit","air_mode_airfit",not air.rigid)
+        button(181,136,155,36,"Static","air_mode_static",air.rigid)
+        if air.rigid then
+            text(18,205,"Rigid suspension",ink,15)
+            text(18,232,"No suspension travel. Adjust the stance or",muted)
+            text(18,252,"apply a preset without leaving Static mode.",muted)
+        else
+            toggle(200,"Automatic presets",air.automatic,"air_auto")
+            for i,label in ipairs({"Moving","Stopped","Parked"}) do
+                local y=220+(i-1)*36
+                local key=string.lower(label)
+                local active=air.automatic and air.motion==({2,1,3})[i]
+                text(18,y+15,label,active and mint or ink,13.5)
+                button(212,y,124,30,air[key]>0 and "Preset "..air[key].."   >" or "Off   >","air_"..key)
+            end
+            text(18,342,"Parked: 0.5 s after engine off / restart.",muted,12)
+            rect(18,359,318,1,rule)
+            text(18,379,"Transition order",ink,14)
+            for i,mode in ipairs({"front","rear","all"}) do
+                button(18+(i-1)*108,397,102,31,({"Front first","Rear first",state.bike and "Both wheels" or "All four"})[i],
+                    "air_order_"..mode,air.order==i%3)
+            end
+            adjust(456,"Duration","duration",string.format("%.2f s",air.duration/1000),"air_faster","air_slower")
+            if air.transition then rect(18,482,318*math.clamp(air.progress/1000,0,1),3,mint)
+            elseif air.manual and air.automatic then text(18,484,"Manual until the next state change.",muted,12) end
+        end
+    else
+        local y=157
+        if not state.bike then
+            toggle(y,"Drift mode",state.drift,"drift_steering")
+            if state.drift then
+                for i,id in ipairs({"front_grip","rear_grip"}) do
+                    y+=41
+                    adjust(y,i==1 and "Front peak grip" or "Rear peak grip",id,string.format("%.2f",state.grip[i]/100),
+                        id.."_down",id.."_up",id.."_reset")
+                end
+            end
+            y+=46
+        end
+        toggle(y,"Shop access",state.shop>0,state.shop>0 and "shop_off" or "shop_on")
+        text(18,y+24,(bit32.band(state.shopFlags,3)==3 and state.shop==3) and "PV cleared: vehicle + kit" or
+            shopStatus[state.shop] or "Pay 'n' Spray / Mod Shop",muted,12)
+        if not state.bike and bit32.band(state.shopFlags,4)~=0 then
+            local enabled=bit32.band(state.shopFlags,8)~=0
+            toggle(y+60,"Patriot SUV tags",enabled,enabled and "shop_suv_off" or "shop_suv_on")
+        end
+        rect(18,373,318,1,rule)
+        button(18,389,134,34,"Reset all","reset")
+        button(160,389,176,34,confirmDelete and "Confirm deletion" or "Delete profile","erase",false,nil,danger)
+        text(18,449,confirmDelete and "Deletes the profile and all three presets." or "Hold Ctrl: camera    /    Ctrl+S: save",confirmDelete and danger or muted,13)
+        text(18,474,"Up / Down: select    /    Left / Right: adjust",muted,12)
+    end
+    rect(1,519,352,1,rule)
+    button(18,532,126,36,"Reload","load",false,7)
+    button(152,532,184,36,"Save profile","save",true,11)
+    local msg=localMessage~="" and localMessage or state.feedback
+    if msg~=previousFeedback then previousFeedback=msg feedbackAt=clock end
+    if bit32.band(p.flags,4)~=0 then msg="Camera control"
+    elseif not state.selected or confirmDelete or clock-feedbackAt>2.5 or msg=="Settings applied." then msg="" end
+    if msg~="" then
+        if #msg>56 then msg=string.sub(msg,1,53).."..." end
+        text(177,505,msg,muted,12,.5,318)
+    end
+    if input then
+        if useGame then nativeUI.cursor(p.x,p.y)
+        else
+            for _,line in ipairs({{0,0,4,17},{0,0,13,10},{4,17,7,10},{7,10,13,10}}) do
+                nativeUI.draw_line(p.x+line[1],p.y+line[2],p.x+line[3],p.y+line[4],1,1,1,1)
+            end
+        end
+    end
+    nav=nextNav
+    if released or (drag and drag.serial~=p.press) then
+        if clicked and not drag and command then keyboard=false activate(command) end
+        serial=p.press
+        drag=nil
+    end
+end
+
 -- Add-on models may not be in the built-in catalogue. Ask the game on the
 -- script tick, never during rendering, and keep the full 64-bit model ID.
 local function lookupName(model)
@@ -390,7 +587,13 @@ vise.on_tick(function(dt)
     clock += math.clamp(dt or 0, 0, 1)
     local latest = snapshot()
     if latest then
-        if latest.generation ~= state.generation then confirmDelete = false end
+        if latest.generation ~= state.generation or latest.selected ~= state.selected or latest.air.rigid ~= (state.air and state.air.rigid) then
+            confirmDelete=false
+            pointerReady=false
+            drag=nil
+            nav={}
+            localMessage=""
+        end
         if latest.selected and latest.name == "" then
             if latest.model == state.model then latest.name = state.name end
             if latest.name == "" and (latest.model ~= state.model or clock >= retryNameAt) then
@@ -405,11 +608,11 @@ vise.on_tick(function(dt)
         local nextActions = if latest.bike then profileActions elseif latest.drift then driftActions else carActions
         if bit32.band(latest.shopFlags,4) ~= 0 and not latest.bike then nextActions = suvActions[nextActions] end
         if airActions ~= modeActions or rows ~= nextRows or actions ~= nextActions then
+            nav={}
             if rows ~= nextRows then
                 rows=nextRows
                 selected=1
                 repeats={}
-                scroll=0
                 pointerReady=false
             elseif actions ~= nextActions then
                 if selected > #rows + #actions then
@@ -446,6 +649,11 @@ vise.on_tick(function(dt)
         visible = not visible
         if visible then lastRenderAt = clock end
         useGame = false
+        -- Prefer the branded atlas even if the DX12 overlay is also available.
+        tryAtlas=visible and vise.gameui and vise.gameui.picture_load and vise.native and vise.native.available and vise.native.available()
+        changePage(1)
+        focus=axle==1 and "front_height" or "rear_height"
+        keyboard=false
         confirmDelete = false
         repeats = {}
     end
@@ -454,17 +662,21 @@ vise.on_tick(function(dt)
             visible = false
             confirmDelete = false
         elseif not state.air or state.air.capture == 0 then
-            if repeatInput("UP", "DPAD_UP") then moveSelection(-1) end
-            if repeatInput("DOWN", "DPAD_DOWN") then moveSelection(1) end
-            local edit = rows[selected] or actions[selected - #rows]
-            if edit and edit.key then
-                if repeatInput("LEFT", "DPAD_LEFT") then enqueue(edit.key .. "_down") end
-                if repeatInput("RIGHT", "DPAD_RIGHT") then enqueue(edit.key .. "_up") end
-            end
-            if vise.input.just_pressed("ENTER") or vise.input.pad_just_pressed("A") then
-                if selected <= #rows then enqueue(rows[selected].key .. "_reset")
-                elseif selected <= #rows + #actions then action(selected - #rows)
-                else enqueue(airActions[selected - #rows - #actions]) end
+            if pointerMode() then
+                apexKeys()
+            else
+                if repeatInput("UP", "DPAD_UP") then moveSelection(-1) end
+                if repeatInput("DOWN", "DPAD_DOWN") then moveSelection(1) end
+                local edit = rows[selected] or actions[selected - #rows]
+                if edit and edit.key then
+                    if repeatInput("LEFT", "DPAD_LEFT") then enqueue(edit.key .. "_down") end
+                    if repeatInput("RIGHT", "DPAD_RIGHT") then enqueue(edit.key .. "_up") end
+                end
+                if vise.input.just_pressed("ENTER") or vise.input.pad_just_pressed("A") then
+                    if selected <= #rows then enqueue(rows[selected].key .. "_reset")
+                    elseif selected <= #rows + #actions then action(selected - #rows)
+                    else enqueue(airActions[selected - #rows - #actions]) end
+                end
             end
             if vise.input.is_down("CTRL") and vise.input.just_pressed("S") then enqueue("save") end
         end
@@ -480,29 +692,33 @@ vise.on_tick(function(dt)
     -- In frame generation safe mode the bridge exists, but on_hud is never
     -- dispatched. Detect actual frames, not the version or enabled settings.
     -- Latch one renderer per opening to avoid handling a click twice.
-    if visible and pointerMode() and (useGame or clock-lastHudAt>0.18) then
+    if visible and pointerMode() and (useGame or tryAtlas or clock-lastHudAt>0.18) then
         local p=state.pointer
         if bit32.band(p.flags,2)~=0 and p.width>0 and p.height>0 then
             local ok,err=pcall(function()
                 if not gameHUD then gameHUD=require("vi_stance_hud") end
                 local logical=gameHUD.begin(p)
                 if not logical then return end
-                if not useGame then pointerReady=false scroll=0 end
+                if not useGame then pointerReady=false end
                 useGame=true
                 nativeUI,state.pointer=gameHUD,logical
                 drawPanel()
                 if not announced then
-                    vise.log("VI-Stance F6: game HUD active; sprites=" .. gameHUD.count())
+                    vise.log("VI-Stance F6: game HUD active; sprites=" .. gameHUD.count() ..
+                        " pointer_flags=" .. p.flags .. " client=" .. p.width .. "x" .. p.height)
                     announced=true
                 end
             end)
             nativeUI,state.pointer=vise.ui,p
             if not ok then
-                canvas=nil
-                table.clear(colors)
                 pointerReady=false
-                visible=false
-                vise.log("VI-Stance F6: game HUD unavailable; input released: " .. tostring(err))
+                tryAtlas=false
+                if not useGame and clock-lastHudAt<=0.18 then
+                    vise.log("VI-Stance F6: using DX12 overlay: " .. tostring(err))
+                else
+                    visible=false
+                    vise.log("VI-Stance F6: game HUD unavailable; input released: " .. tostring(err))
+                end
             end
         else
             pointerReady=false
@@ -544,16 +760,6 @@ local function drawAdjustment(i, row, value)
     panel.pop_color(1)
 end
 
-local function bindName(binding)
-    local key, mods = binding[1], binding[2]
-    if key == 0 then return "Unbound" end
-    local name
-    if key >= 48 and key <= 90 then name = string.char(key)
-    elseif key >= 112 and key <= 135 then name = "F" .. tostring(key - 111)
-    elseif key >= 96 and key <= 105 then name = "Num" .. tostring(key - 96)
-    else name = ({[8]="Backspace",[9]="Tab",[13]="Enter",[27]="Esc",[32]="Space",[37]="Left",[38]="Up",[39]="Right",[40]="Down",[46]="Delete"})[key] or ("VK " .. tostring(key)) end
-    return (bit32.band(mods,1) ~= 0 and "Ctrl+" or "") .. (bit32.band(mods,2) ~= 0 and "Shift+" or "") .. (bit32.band(mods,4) ~= 0 and "Alt+" or "") .. name
-end
 local function airSelected(command)
     for i, value in ipairs(airActions) do if value == command then return selected == #rows + #actions + i end end
     return false
@@ -608,12 +814,17 @@ end
 
 drawPanel=function()
     if not visible then pointerReady=false return end
+    if pointerMode() then
+        drawApex()
+        lastRenderAt=clock
+        return
+    end
     panel.push_color("window_bg", 0.035, 0.055, 0.09, 0.97)
     panel.push_color("title_bg", 0.06, 0.19, 0.30, 1)
     panel.push_color("border", 0.14, 0.64, 0.83, 0.9)
     panel.push_color("button", 0.08, 0.19, 0.27, 1)
     panel.push_color("button_hover", 0.12, 0.42, 0.58, 1)
-    panel.window("VI-Stance 0.8.7-alpha.1", function()
+    panel.window("VI-Stance 0.8.8-alpha.1", function()
         if not state.online then panel.text("VI-Stance is not ready.")
         elseif not state.selected then panel.text("Get in a car or on a motorbike.")
         else
@@ -623,7 +834,9 @@ drawPanel=function()
         end
         if state.online then
             local camera = state.pointer and bit32.band(state.pointer.flags, 4) ~= 0
-            panel.text(state.input_locked and (camera and "CAMERA (Ctrl held) - release Ctrl to return to UI" or "Driving/actions locked; hold Ctrl for camera") or "Acquiring game input...")
+            panel.text(camera and "CAMERA (Ctrl held) - release Ctrl to return to UI" or
+                (state.input_locked and "Driving/actions locked; hold Ctrl for camera" or
+                 (pointerMode() and "Ctrl: camera" or "Acquiring game input...")))
         end
         panel.separator()
         for i, row in ipairs(rows) do

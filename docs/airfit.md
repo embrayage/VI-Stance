@@ -14,7 +14,7 @@ do not apply to unrelated vehicles discovered in the street.
 
 Airfit and Static are mutually exclusive. Enabling Static keeps the current
 stance and needs no saved slot. All supported settings, row resets, Reset all,
-Save profile and Reload remain available. Edit freely, then use Save Preset
+Save profile and Reload remain available. Edit freely, then use Presets → Save
 to overwrite a slot explicitly. Recall a preset or press its bound key to
 apply it immediately. Reapplying the same slot discards unsaved changes.
 Static disables automatic transitions without losing the Airfit preferences.
@@ -35,7 +35,7 @@ Each model + plate identity can have three saved presets. A preset stores front
 and rear ride height, plus camber and total track width on cars. Wheel diameter and
 wheel thickness remain common to the vehicle and are never interpolated.
 
-Set the stance, then select **Save Preset 1 / 2 / 3**. Saving is explicit and
+Set the stance, then select **Presets → Save** on slot 1, 2 or 3. Saving is explicit and
 immediate; it captures the current displayed stance, including an intermediate
 position during a transition. A saved slot can be overwritten the same way.
 Apply buttons and key binds refuse empty slots. Different model/plate identities

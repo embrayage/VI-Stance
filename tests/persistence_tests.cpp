@@ -216,9 +216,22 @@ int main() {
         for(const auto& row:settings) {
             g.pending={-20,15,30,-10,-12,7,110,95,120,90};apply_pending();
             auto expected=g.pending;expected.*(row.field)=row.neutral;
-            g.queue.push_back(g.selection.stamp(row.reset));on_tick(nullptr,0.01);
+            g.queue.push_back(g.selection.stamp(MenuChange{row.reset}));on_tick(nullptr,0.01);
             check(g.pending==expected && cars[1].value==expected,"Per-setting RESET affected another field");
         }
+        for(const auto* bad:{"set_9_76","set_3_46","set_0_81","set_6_301","set_0_-1","set_10_0","set_2_1x","set_3_9999"})
+            check(!slider_change(bad),"Invalid absolute slider request accepted");
+        const auto before_sliders=g.pending;
+        for(unsigned index=0;index<10;++index){
+            const auto& row=settings[index];
+            const auto command=slider_change("set_"+std::to_string(index)+"_1");
+            auto expected=g.pending;
+            expected.*row.field=row.camber?-149:row.neutral?76:-195;
+            check(command.has_value(),"Slider position missing");
+            g.queue.push_back(g.selection.stamp(*command));on_tick(nullptr,.05);
+            check(g.pending==expected && cars[1].value==expected,"Absolute edit changed the wrong setting");
+        }
+        g.pending=before_sliders;apply_pending();
         for(unsigned n=0;n<200;++n)execute(Command::FrontDiameterDown);
         check(g.pending.front_wheel_diameter_percent==75,"Minimum diameter clamp");
         for(unsigned n=0;n<200;++n){execute(Command::FrontDiameterUp);execute(Command::RearDiameterUp);}
