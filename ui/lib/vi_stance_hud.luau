@@ -58,7 +58,8 @@ function HUD.begin(p)
     lastFrame=frame
     -- Input coordinates are client pixels. Scale BOTH the layout and the
     -- hit tests, without assuming that the viewport is 16:9.
-    scale=math.min(math.max(0.92,p.height/1000),p.width/386,p.height/612)
+    -- Match the 354 x 580 preview at 1:1, shrinking only if it cannot fit.
+    scale=math.min(1,p.width/386,p.height/612)
     local logical=table.clone(p)
     for _,field in ipairs({"x","y","px","py","width","height"}) do logical[field]/=scale end
     w,h,count=logical.width,logical.height,0

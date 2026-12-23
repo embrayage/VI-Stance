@@ -59,7 +59,7 @@ struct Fixture {
     std::array<void*,8> original={reinterpret_cast<void*>(&prior_keys),reinterpret_cast<void*>(&original_keyboard),
         reinterpret_cast<void*>(&original_key),reinterpret_cast<void*>(&original_raw),reinterpret_cast<void*>(&original_pad),
         reinterpret_cast<void*>(&original_dispatch),reinterpret_cast<void*>(&original_dispatch),reinterpret_cast<void*>(&original_cursor)};
-    Fixture(){
+    explicit Fixture(unsigned mask=255){
         check(base!=nullptr,"Allocate import fixture");
         auto* dos=reinterpret_cast<IMAGE_DOS_HEADER*>(base);dos->e_magic=IMAGE_DOS_SIGNATURE;dos->e_lfanew=0x100;
         auto* nt=reinterpret_cast<IMAGE_NT_HEADERS64*>(base+0x100);nt->Signature=IMAGE_NT_SIGNATURE;
@@ -77,7 +77,8 @@ struct Fixture {
             auto* iat=reinterpret_cast<IMAGE_THUNK_DATA64*>(base+desc[group].FirstThunk);
             lookup[index].u1.AddressOfData=0x3000+api*0x100;
             auto* name=reinterpret_cast<IMAGE_IMPORT_BY_NAME*>(base+lookup[index].u1.AddressOfData);
-            std::memcpy(name->Name,names[api],std::strlen(names[api])+1);
+            const auto imported=(mask&(1u<<api))?names[api]:"OtherImport";
+            std::memcpy(name->Name,imported,std::strlen(imported)+1);
             slots[api]=reinterpret_cast<void**>(&iat[index].u1.Function);*slots[api]=original[api];
         }
         DWORD old{};check(VirtualProtect(base+0x2000,0x1000,PAGE_READONLY,&old)!=0,"Protect fixture import slots");
@@ -89,6 +90,38 @@ struct Fixture {
 int main(){
     try {
         Fixture fixture;WindowFixture window;vi_stance::GameInputGuard guard;
+        {
+            // Exact coverage from LMB: no XInput, direct window message path.
+            Fixture lmb(169);
+            check(guard.install(lmb.base)==169 && guard.mouse_ready() && !guard.installed(),"LMB mouse guard unavailable");
+            check(guard.attach_window(window.window),"LMB window was not attached");
+            check(SendMessageW(window.window,WM_KEYDOWN,VK_F6,0)==0 && !window_keys,"F6 released LMB capture");
+            guard.renew(GetTickCount64());
+            check(SendMessageW(window.window,WM_LBUTTONDOWN,0,0)==0 && !window_clicks,"Click recaptured LMB mouse");
+            guard.release();
+            guard.uninstall();
+        }
+        {
+            vi_stance::PointerMotion motion;
+            vi_stance::UiPointer p{};
+            p.width=2560;p.height=1440;p.flags=2;p.x=1280;p.y=720;
+            motion.sample(p,true,true);
+            motion.add(600,-200);motion.add(400,-400);
+            motion.sample(p,true,true);
+            check(p.x==2280 && p.y==120 && (p.flags&32),"Pinned cursor did not move to F6");
+            p.x=1280;p.y=720;p.flags=6;motion.add(40,40);motion.sample(p,true,true);
+            p.flags=2;motion.sample(p,true,true);
+            check(p.x==2280 && p.y==120,"Ctrl reset the menu cursor or leaked motion");
+            motion.add(9999,-9999);motion.sample(p,true,true);
+            check(p.x==2559 && p.y==0,"Relative cursor escaped the client");
+            p.x=50;p.y=60;p.flags=2;motion.add(10,20);motion.sample(p,true,false);
+            check(p.x==50 && p.y==60,"Free cursor counted motion twice");
+            p.x=1280;p.y=720;motion.sample(p,true,true);
+            check(p.x==50 && p.y==60,"Recapture jumped to the centre");
+            p.flags=0;motion.sample(p,true,true);
+            p.flags=2;p.x=1280;p.y=720;motion.add(999,999);motion.sample(p,true,true);
+            check(p.x==1280 && p.y==720,"Background movement replayed on focus");
+        }
         check(guard.install(fixture.base)==255 && guard.installed(),"Install eight host-only import filters");
         check(guard.attach_window(window.window),"Attach actual window filter");
         // Simulates a pump/provider bypassing the host's USER32 import:

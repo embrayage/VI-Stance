@@ -132,7 +132,7 @@ suppresses the automatic flag without deleting the user's Airfit preference.
 The extension at 256 stores Airfit flags, order, duration, automatic slot
 choices, preset availability/selection, key-capture status, progress and speed.
 Three six-value presets occupy 296–367; global key/modifier bindings occupy
-368–391. Pointer state occupies 392–431: flags (supported/foreground/Ctrl/left),
+368–391. Pointer state occupies 392–431: flags (full guard/foreground/Ctrl/left/desktop cursor/relative motion),
 client coordinates and size, press/release serials, press origin and cumulative
 wheel units. Coordinates use the same client-pixel space as official HUD drawing.
 Offsets 432/436 store the Parked slot (0=Off, 1..3=preset) and actual automatic
@@ -163,7 +163,7 @@ F6 opens/closes the panel. Up/Down selects rows/actions, Left/Right adjusts,
 Enter/A resets the selected field or runs an action, Escape/B closes and Ctrl+S
 saves. Delete needs confirmation. Keys do not change runner MNK configuration.
 The mouse operates panel buttons by default. Hold Ctrl for camera motion, release
-Ctrl to return to the UI. The panel scales to fit short windows. Software cursor and hitboxes do not depend on the trainer being visible.
+Ctrl to return to the UI. The 354 x 580 panel matches the preview in client pixels and only shrinks to fit short or narrow windows. Software cursor and hitboxes do not depend on the trainer being visible.
 Clicks require a press and release on the same visible button; Ctrl, focus changes
 and panel entry cancel pending clicks.
 
@@ -192,6 +192,14 @@ message pump/provider. Ordinary motion and raw-input messages are forwarded.
 The procedure is restored on shutdown if we still own it; a later overlay hook
 is preserved, our forwarding callback remains mapped and becomes inactive.
 No synthetic key is sent to the game and no persisted runner bind is edited.
+
+Keyboard and raw mouse coverage are enough to reserve F6 and clicks at
+the game window; a missing XInput import does not disable that protection.
+A visible desktop cursor takes precedence over the software pointer when free.
+If the runner confines it to the centre pixel, the HUD integrates relative
+motion in client coordinates for drawing, pressing and dragging. The desktop
+clip and cursor visibility counters are never changed. The log reports
+`pointer=relative`, `pointer=desktop` or `pointer=HUD`.
 
 Raw motion is neutral while pointing in the panel.
 SetCursorPos requests from the host are ignored during that cursor lease so

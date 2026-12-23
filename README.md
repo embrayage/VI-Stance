@@ -1,10 +1,12 @@
 # VI-Stance
 
-## v0.8.8-alpha.1 — Apex F6 panel
+## v0.8.8-alpha.2 — Apex F6 panel
 
-**[Download the Windows x64 ZIP](https://github.com/embrayage/VI-Stance/releases/download/v0.8.8-alpha.1/VI-Stance-v0.8.8-alpha.1-windows-x64.zip)**
+**[Download the Windows x64 ZIP](https://github.com/embrayage/VI-Stance/releases/download/v0.8.8-alpha.2/VI-Stance-v0.8.8-alpha.2-windows-x64.zip)**
 
 Press **F6** to open the compact panel in the top-right corner.
+This update fixes duplicate cursors and mouse recapture on LMB. The panel
+matches the 354 x 580 px preview and shrinks only when needed to fit the window.
 
 - **Stance**: select Front axle or Rear axle. Drag a slider, use the minus/plus buttons for precise steps or click the curved arrow to reset just one value.
 - **Presets**: save, apply or bind any of the three slots.
@@ -173,7 +175,7 @@ The current bootstrap uses the standard `plugins/` and `scripts/` runner layout.
 2. If you installed v0.5's modified menu, **restore the official VISE Menu**
    from VISE's own release or your original backup. Keep its personal settings.
 3. Install VISE's official Luau plugin and enable the settings above.
-4. Extract both folders from `VI-Stance-v0.8.8-alpha.1-windows-x64.zip` into the runner executable
+4. Extract both folders from `VI-Stance-v0.8.8-alpha.2-windows-x64.zip` into the runner executable
    directory, normally `Larp/bin/`.
 5. Launch normally and press **F6** to open VI-Stance.
 

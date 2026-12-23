@@ -1,10 +1,22 @@
 #pragma once
 #include <cstdint>
+#include <atomic>
 #include <vector>
 namespace vi_stance {
 struct UiPointer {
     std::uint32_t flags{},press{},release{};
     int x{},y{},width{},height{},press_x{},press_y{},wheel{};
+};
+// Only accumulate motion that the game would otherwise consume. LMB keeps
+// the desktop cursor clipped to a single pixel during camera capture.
+class PointerMotion {
+    std::atomic<int> dx_{},dy_{};
+    int x_{},y_{};
+    bool tracking_{};
+public:
+    void add(int dx,int dy) noexcept;
+    void sample(UiPointer& point,bool active,bool pinned) noexcept;
+    void reset() noexcept;
 };
 // Host-import filtering follows VISE's menu approach, extended to mouse and
 // XInput actions (right-stick motion allowed under Ctrl). Only process-local
@@ -24,6 +36,7 @@ public:
     void camera(bool enabled) noexcept;
     UiPointer pointer() noexcept;
     std::uint32_t coverage() const noexcept {return coverage_;}
+    bool mouse_ready() const noexcept {return (coverage_&(AsyncKeys|RawInput))==(AsyncKeys|RawInput);}
     bool installed() const noexcept {return (coverage_&(AsyncKeys|RawInput|XInput))==(AsyncKeys|RawInput|XInput);}
 private:
     struct Patch {void** slot;void* original;void* replacement;};

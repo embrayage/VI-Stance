@@ -5,6 +5,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <xinput.h>
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstring>
@@ -14,6 +15,7 @@ std::atomic<std::uint64_t> deadline{0};
 std::atomic<bool> enabled{false};
 std::atomic<bool> camera_enabled{false};
 std::atomic<int> pointer_wheel{0};
+PointerMotion motion;
 std::atomic<unsigned> drain_keys{0};
 std::array<std::atomic<unsigned>,4> drain_pad{};
 std::array<std::atomic<void*>,8> originals{};
@@ -60,7 +62,11 @@ UINT WINAPI raw(HRAWINPUT input,UINT command,LPVOID data,PUINT size,UINT header)
         if(packet->header.dwType==RIM_TYPEMOUSE && result>=offsetof(RAWINPUT,data)+sizeof(RAWMOUSE)) {
             // Cursor is the panel's by default. Ctrl temporarily gives only
             // motion back to native mouse look; clicks/wheel never enter play.
-            if(!camera_enabled.load(std::memory_order_acquire))packet->data.mouse.lLastX=packet->data.mouse.lLastY=0;
+            if(!camera_enabled.load(std::memory_order_acquire)){
+                auto& mouse=packet->data.mouse;
+                if(!(mouse.usFlags&MOUSE_MOVE_ABSOLUTE))motion.add(mouse.lLastX,mouse.lLastY);
+                mouse.lLastX=mouse.lLastY=0;
+            }
             packet->data.mouse.usButtonFlags=packet->data.mouse.usButtonData=0;
             packet->data.mouse.ulRawButtons=0;
         }else if(packet->header.dwType==RIM_TYPEKEYBOARD && result>=offsetof(RAWINPUT,data)+sizeof(RAWKEYBOARD)) {
@@ -135,6 +141,37 @@ bool swap(void** slot,void* expected,void* next) noexcept {
     const bool changed=InterlockedCompareExchangePointer(slot,next,expected)==expected;
     DWORD unused{};(void)VirtualProtect(slot,sizeof(void*),protection,&unused);return changed;
 }
+}
+void PointerMotion::add(int dx,int dy) noexcept {
+    dx_.fetch_add(dx,std::memory_order_relaxed);
+    dy_.fetch_add(dy,std::memory_order_relaxed);
+}
+void PointerMotion::reset() noexcept {
+    tracking_=false;
+    dx_.store(0,std::memory_order_relaxed);
+    dy_.store(0,std::memory_order_relaxed);
+}
+void PointerMotion::sample(UiPointer& point,bool active,bool pinned) noexcept {
+    const auto dx=dx_.exchange(0,std::memory_order_relaxed);
+    const auto dy=dy_.exchange(0,std::memory_order_relaxed);
+    if(!active || !(point.flags&2u) || point.width<=0 || point.height<=0){
+        tracking_=false;
+        return;
+    }
+    // Preserve the last menu position through Ctrl-look and a recapture.
+    // Free desktop motion is already accounted for by GetCursorPos.
+    if(!tracking_ || (!pinned && !(point.flags&4u))){
+        x_=point.x;y_=point.y;
+    }
+    const bool move=tracking_ && !(point.flags&4u);
+    tracking_=true;
+    if(!pinned)return;
+    const auto axis=[](int origin,int delta,int size){
+        return static_cast<int>(std::clamp<std::int64_t>(std::int64_t(origin)+delta,0,size-1));
+    };
+    point.x=x_=axis(x_,move?dx:0,point.width);
+    point.y=y_=axis(y_,move?dy:0,point.height);
+    point.flags|=32u;
 }
 GameInputGuard::~GameInputGuard(){uninstall();}
 bool GameInputGuard::attach_window(void* handle) noexcept {
@@ -215,9 +252,11 @@ void GameInputGuard::uninstall() noexcept {
             pin_code(patch.replacement); // A later hook owns the slot; preserve its chain.
     }
     patches_.clear();coverage_=0;
+    motion.reset();
 }
 void GameInputGuard::renew(std::uint64_t now_ms) noexcept {drain_keys.store(0);for(auto& mask:drain_pad)mask.store(0);deadline.store(now_ms+lease_ms,std::memory_order_release);}
 void GameInputGuard::release() noexcept {
+    motion.reset();
     camera_enabled.store(false,std::memory_order_release);
     if(deadline.exchange(0,std::memory_order_acq_rel)){drain_keys.store(31);for(auto& mask:drain_pad)mask.store(XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_B);}
 }
@@ -225,7 +264,9 @@ void GameInputGuard::camera(bool on) noexcept {camera_enabled.store(on,std::memo
 UiPointer GameInputGuard::pointer() noexcept {
     const auto window=GetForegroundWindow();DWORD pid{};
     if(window)GetWindowThreadProcessId(window,&pid);
-    if(pid==GetCurrentProcessId() && installed())(void)attach_window(window);
+    // LMB has keyboard and raw mouse imports but no XInput import. Reserve
+    // F6 and button messages at its window even on this partial guard.
+    if(pid==GetCurrentProcessId() && mouse_ready())(void)attach_window(window);
     POINT point{};RECT client{};
     const bool foreground=pid==GetCurrentProcessId() && GetCursorPos(&point) && ScreenToClient(window,&point) && GetClientRect(window,&client);
     const bool ctrl=foreground && (GetAsyncKeyState(VK_CONTROL)&0x8000)!=0;
@@ -233,6 +274,15 @@ UiPointer GameInputGuard::pointer() noexcept {
     // Only the real installed backend enables the independent HUD pointer.
     pointer_.flags=(installed()?1u:0u)|(foreground?2u:0u)|(ctrl?4u:0u);
     pointer_.x=point.x;pointer_.y=point.y;pointer_.width=client.right;pointer_.height=client.bottom;
+    const bool active=foreground && locked();
+    RECT clip{};
+    const bool pinned=active && mouse_ready() && GetClipCursor(&clip) &&
+        clip.right-clip.left<=2 && clip.bottom-clip.top<=2 &&
+        std::abs(point.x-client.right/2)<=2 && std::abs(point.y-client.bottom/2)<=2;
+    motion.sample(pointer_,active,pinned);
+    CURSORINFO cursor{sizeof(CURSORINFO)};
+    if(foreground && !pinned && GetCursorInfo(&cursor) && (cursor.flags&CURSOR_SHOWING) && cursor.hCursor)
+        pointer_.flags|=16u;
     pointer_.wheel=pointer_wheel.load(std::memory_order_relaxed);
     const bool held=(GetAsyncKeyState(VK_LBUTTON)&0x8000)!=0;
     if(!foreground || ctrl)pointer_ignore_=held;
@@ -240,7 +290,7 @@ UiPointer GameInputGuard::pointer() noexcept {
     const bool down=foreground && !ctrl && !pointer_ignore_ && held;
     if(down)pointer_.flags|=8u;
     if(!foreground || ctrl){pointer_down_=false;pointer_.release=0;}
-    else if(down && !pointer_down_){++pointer_.press;pointer_.press_x=point.x;pointer_.press_y=point.y;}
+    else if(down && !pointer_down_){++pointer_.press;pointer_.press_x=pointer_.x;pointer_.press_y=pointer_.y;}
     else if(!down && pointer_down_)pointer_.release=pointer_.press;
     pointer_down_=down;
     return pointer_;

@@ -27,6 +27,7 @@ local nativeUI = vise.ui
 local drawPanel, gameHUD
 local lastHudAt, useGame, announced = -10, false, false
 local tryAtlas=false
+local lastPointerMode=nil
 local panel = vise.ui
 local pointerReady = false
 local function pointerMode()
@@ -312,7 +313,7 @@ end
 local function drawApex()
     local p,air=state.pointer,state.air
     if p.width<=0 or p.height<=0 then pointerReady=false return end
-    local k=useGame and 1 or math.min(p.width/386,p.height/612,1.15)
+    local k=useGame and 1 or math.min(p.width/386,p.height/612,1)
     local left,top=p.width-370*k,16*k
     local mx,my=(p.x-left)/k,(p.y-top)/k
     local px,py=(p.px-left)/k,(p.py-top)/k
@@ -555,7 +556,8 @@ local function drawApex()
         if #msg>56 then msg=string.sub(msg,1,53).."..." end
         text(177,505,msg,muted,12,.5,318)
     end
-    if input then
+    -- A visible Windows cursor is already drawn at these client coordinates.
+    if input and bit32.band(p.flags,16)==0 then
         if useGame then nativeUI.cursor(p.x,p.y)
         else
             for _,line in ipairs({{0,0,4,17},{0,0,13,10},{4,17,7,10},{7,10,13,10}}) do
@@ -603,6 +605,17 @@ vise.on_tick(function(dt)
             end
         end
         state = latest
+        local flags=latest.pointer.flags
+        if bit32.band(flags,2)==0 then
+            pointerReady=false
+            drag=nil
+        elseif visible and bit32.band(flags,4)==0 then
+            local mode=bit32.band(flags,32)~=0 and "relative" or (bit32.band(flags,16)~=0 and "desktop" or "HUD")
+            if mode~=lastPointerMode then
+                vise.log("VI-Stance F6: pointer="..mode.." client="..latest.pointer.width.."x"..latest.pointer.height)
+                lastPointerMode=mode
+            end
+        end
         local modeActions = if latest.air.rigid then staticActions else airfitActions
         local nextRows = if latest.bike then bikeRows else carRows
         local nextActions = if latest.bike then profileActions elseif latest.drift then driftActions else carActions
@@ -824,7 +837,7 @@ drawPanel=function()
     panel.push_color("border", 0.14, 0.64, 0.83, 0.9)
     panel.push_color("button", 0.08, 0.19, 0.27, 1)
     panel.push_color("button_hover", 0.12, 0.42, 0.58, 1)
-    panel.window("VI-Stance 0.8.8-alpha.1", function()
+    panel.window("VI-Stance 0.8.8-alpha.2", function()
         if not state.online then panel.text("VI-Stance is not ready.")
         elseif not state.selected then panel.text("Get in a car or on a motorbike.")
         else

@@ -38,7 +38,7 @@ vise_status_t VISE_CALL native(void*,uint64_t hash,vise_native_ctx_v1* ctx){
     else if(hash==vise::natives::VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING)ctx->returns[0]=engine_running;
     return VISE_OK;
 }
-int VISE_CALL begin(void*,const char* title,float,float,float,float,uint32_t){check(std::string(title)=="VI-Stance 0.8.8-alpha.1","Wrong window title");++windows;return 1;}
+int VISE_CALL begin(void*,const char* title,float,float,float,float,uint32_t){check(std::string(title)=="VI-Stance 0.8.8-alpha.2","Wrong window title");++windows;return 1;}
 void VISE_CALL end(void*){}
 void VISE_CALL text(void*,const char* value){labels.emplace_back(value);}
 int VISE_CALL button(void*,const char* label){++buttons;labels.emplace_back(label);if(press==label){press.clear();return 1;}return 0;}
@@ -329,12 +329,12 @@ int wmain(int argc,wchar_t** argv){
         lua_tick(lua_user,.05);on_tick(nullptr,.05);
         check(g.store->load({schafter,"UI CAR B"})->front_height_mm==30,"Pointer did not work after releasing Ctrl");
         check(drawn.contains("Benefactor Schafter S") && !drawn.contains("Vehicle: UI CAR B"),"Incorrect HUD model label");
-        // Logical panel width 354, 16 px margin, 1.15x overlay at 1200p.
+        // Logical panel width 354, 16 px margin, 1:1 overlay at 1200p.
         // Drag height through the full range and check the real command transport.
-        pointer_frame(11,1516,275,5,4,1516,275);
+        pointer_frame(11,1568,239,5,4,1568,239);
         lua_tick(lua_user,.05);on_tick(nullptr,.05);
         check(g.pending.front_height_mm==-200,"Slider press did not set minimum height");
-        pointer_frame(3,1882,275,5,5,1516,275);
+        pointer_frame(3,1886,239,5,5,1568,239);
         lua_tick(lua_user,.05);on_tick(nullptr,.05);
         check(g.pending.front_height_mm==200,"Slider release did not set maximum height");
         check(sx>1300,"F6 not anchored at top right");

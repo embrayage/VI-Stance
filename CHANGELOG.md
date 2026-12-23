@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.8.8-alpha.2 — Apex mouse and panel size fix
+
+- Keep F6 and panel clicks from toggling LMB camera capture, even without XInput.
+- Use one pointer for drawing and hit testing. Keep it movable when the game
+  locks the desktop cursor to the centre, and preserve its position across Ctrl-look.
+- Match the 354 x 580 px preview on desktop resolutions. Scale down only to fit small windows.
+- No changes to profiles, presets or the optional phone app.
+
 ## v0.8.8-alpha.1 — Apex F6 panel
 
 - Replace the scrolling F6 panel with Stance, Presets, Suspension and Options.
