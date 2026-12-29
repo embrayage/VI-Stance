@@ -30,6 +30,8 @@ std::map<std::uint64_t,SimulatedCar> cars;
 std::uint64_t occupied{};
 unsigned restores{};
 bool switching{};
+GeometryBackend simulated_backend=GeometryBackend::Classic;
+unsigned native_calls{};
 std::uint64_t last_vehicle{},active_ped=999;
 std::vector<vise::NativeHandle> nearby_cars;
 std::vector<std::uint64_t> nearby_array;
@@ -39,6 +41,7 @@ bool nearby_available=true;
 void check(bool value,const char* why) {if(!value) throw std::runtime_error(why);}
 vise_status_t VISE_CALL capability(void*,vise_str_view_t,int32_t* yes) { *yes=1;return VISE_OK; }
 vise_status_t VISE_CALL native(void*,uint64_t hash,vise_native_ctx_v1* ctx) {
+    ++native_calls;
     ctx->return_count=2;
     ctx->returns[0]=0;ctx->returns[1]=0;
     if(hash==vise::natives::PLAYER::GET_PLAYER_PED || hash==vise::natives::PLAYER::PLAYER_PED_ID) {
@@ -117,13 +120,12 @@ std::optional<ShopSample> inspect_shop(vise::NativeHandle) noexcept {return {};}
 bool change_shop(const ShopTarget&,const ShopWords&,const ShopWords&) noexcept {return false;}
 std::optional<SteeringSample> inspect_steering(const VehicleObservation&) noexcept {return {};}
 bool replace_steering(const SteeringSample&,SteeringCalibration) noexcept {return false;}
-bool initialize_geometry_backend(std::string&) noexcept {return false;}
 bool observe_vehicle(vise::NativeHandle handle,VehicleObservation& out,bool) noexcept {
     const auto it=cars.find(handle.lo);
     if(it==cars.end() || !it->second.alive || !it->second.readable) return false;
     out=it->second.observation;return true;
 }
-bool geometry_bindings_verified() noexcept {return true;}
+GeometryBackend geometry_backend() noexcept {return simulated_backend;}
 bool read_suspension_sample(const GeometryBinding& b,SuspensionSample& out,std::array<float,4>& centers) noexcept {
     const auto& car=cars.at(b.vehicle.handle.lo);out=car.travel;centers=car.neutral;return true;
 }
@@ -158,8 +160,26 @@ int main() {
         // All accesses are reads of absent profiles; no test writes beside the plugin.
         g.store=std::make_unique<ProfileStore>(std::filesystem::temp_directory_path()/
             ("vi-stance-absent-"+std::to_string(GetCurrentProcessId())));
-        make_car(1,123,"CAR A");make_car(2,123,"CAR B");
-        occupied=1;step();check(g.identity.has_value(),"Initial selection unavailable");
+        make_car(99,123,"BOOT");occupied=99;
+        for(auto mode:{GeometryBackend::Unsupported,GeometryBackend::Searching}){
+            simulated_backend=mode;
+            g.queue.push_back(g.selection.stamp(MenuChange{Command::FrontHeightUp}));
+            g.air_queue.push_back(g.selection.stamp(std::string("air_apply_1")));
+            for(int i=0;i<6;++i)step();
+            check(!native_calls && !g.identity && g.queue.empty() && g.air_queue.empty(),
+                  "Unverified game image allowed vehicle calls or retained edits");
+        }
+        simulated_backend=GeometryBackend::Classic;
+        step();check(g.identity.has_value(),"Initial selection unavailable");
+        check(cars[99].value==Profile{},"Queued edit replayed on late detection");
+        simulated_backend=GeometryBackend::Searching;
+        const auto calls=native_calls;
+        step();
+        check(!g.identity && g.retained.empty() && calls==native_calls,"Lost image retained stale game references");
+        cars.erase(99);
+        make_car(1,123,"CAR A");make_car(2,123,"CAR B");occupied=1;
+        simulated_backend=GeometryBackend::Native;
+        step();check(g.identity.has_value(),"Native vehicle unavailable");
         execute(Command::FrontHeightDown);execute(Command::RearWidthUp);
         execute(Command::FrontCamberDown);execute(Command::RearCamberUp);
         execute(Command::FrontDiameterUp);execute(Command::RearDiameterDown);

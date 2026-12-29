@@ -64,6 +64,7 @@ struct MenuChange {
     std::optional<int> absolute{};
 };
 struct State {
+    GeometryBackend backend=GeometryBackend::Searching;
     const vise_host_api_v1* host{};
     vise_handle_t tick{};
     std::filesystem::path home;
@@ -778,6 +779,27 @@ void execute(Command cmd,std::optional<int> absolute={}) {
     }
     status();
 }
+bool update_backend(bool startup=false) {
+    const auto next=geometry_backend();
+    if(startup || next!=g.backend){
+        const bool ready=next==GeometryBackend::Classic || next==GeometryBackend::Native;
+        const char* detail=next==GeometryBackend::Classic?"classic image verified":
+            next==GeometryBackend::Native?"native main image verified; cached":
+            next==GeometryBackend::Unsupported?"unsupported main image; vehicle checks paused":
+            "waiting for a supported classic image";
+        log(ready?VISE_LOG_INFO:VISE_LOG_WARN,std::string("VI-Stance geometry: ")+detail);
+        if(!ready && g.backend==GeometryBackend::Classic){
+            // Do not call restore functions on a mapping that has disappeared.
+            g.steering={};g.shop={};g.geometry={};g.retained.clear();
+            g.identity.reset();g.observation={};g.player={};g.selection.advance();
+            g.pending={};g.applied={};g.geometry_applied=false;g.profile_loaded=false;
+            g.air={};g.air_capture=-1;
+        }
+        g.backend=next;
+        g.feedback=ready?"Ready. F6 opens VI-Stance.":detail;
+    }
+    return next==GeometryBackend::Classic || next==GeometryBackend::Native;
+}
 void VISE_CALL on_tick(void*, double dt) {
     try {
         dt=std::isfinite(dt) ? std::clamp(dt,0.0,1.0) : 0.5;
@@ -786,6 +808,13 @@ void VISE_CALL on_tick(void*, double dt) {
         if(g.ui_poll>=0.02){g.ui_poll=0;poll_ui();}
         std::deque<SelectedCommand<MenuChange>> batch;
         { std::lock_guard lock(g.mutex); batch.swap(g.queue); }
+        // Keep the UI heartbeat alive while waiting, but never replay edits
+        // or call vehicle natives against an unverified image.
+        if(!update_backend()){
+            g.air_queue.clear();
+            publish_ui();
+            return;
+        }
         poll_air_keys();
         if (g.elapsed<0.5 && batch.empty() && g.air_queue.empty()) {tick_airfit(dt);publish_ui();return;}
         const auto elapsed=g.elapsed;g.elapsed=0;
@@ -837,15 +866,12 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
         if (const auto rc=api.check();rc!=VISE_OK) return rc;
         if (!api.has_capability("script_tick")) return VISE_ERR_NOT_SUPPORTED;
         if (g.host) return VISE_ERR_ALREADY_REGISTERED;
-        if (const auto rc=vise::fill_info(info,"vi-stance","0.8.8-alpha.2","TeamX");rc!=VISE_OK) return rc;
+        if (const auto rc=vise::fill_info(info,"vi-stance","0.8.9-alpha.1","TeamX");rc!=VISE_OK) return rc;
         g.home=module_home(); g.store=std::make_unique<ProfileStore>(g.home/"profiles");
         g.air_store=std::make_unique<AirfitStore>(g.home/"airlift");
         try{g.air_bindings=g.air_store->load_bindings();}catch(const std::exception& e){log(VISE_LOG_WARN,e.what());}
         g.host=host;
-        std::string geometry_error;
-        const bool geometry_ready=initialize_geometry_backend(geometry_error);
-        log(geometry_ready?VISE_LOG_INFO:VISE_LOG_WARN,
-            "VI-Stance native Mod Shop dimension backend: "+(geometry_error.empty()?std::string("verified; no animation hook"):geometry_error));
+        update_backend(true);
         const auto input_coverage=g.input.install();
         log(g.input.installed()?VISE_LOG_INFO:VISE_LOG_WARN,"VI-Stance host input guard import coverage="+std::to_string(input_coverage));
         try {g.ui.start(g.home);}catch(const std::exception& e){log(VISE_LOG_WARN,std::string("VI-Stance UI startup: ")+e.what());}

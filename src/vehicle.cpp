@@ -35,13 +35,28 @@ bool read_bytes(std::uintptr_t address, void* out, std::size_t count) noexcept {
 template<class T> bool read(std::uintptr_t address, T& out) noexcept {
     return read_bytes(address, &out, sizeof(out));
 }
-bool image_matches(std::uintptr_t base) noexcept {
+constexpr DWORD title_timestamp=0x6af783d4;
+constexpr DWORD classic_size=0x0b06d000;
+constexpr DWORD moonshot_size=0x0b545000;
+constexpr DWORD tequila_size=0x0b073000;
+bool native_size(DWORD size) noexcept {return size==moonshot_size || size==tequila_size;}
+
+GeometryBackend image_kind(std::uintptr_t base) noexcept {
     IMAGE_DOS_HEADER dos{}; IMAGE_NT_HEADERS64 nt{};
-    return read(base, dos) && dos.e_magic == IMAGE_DOS_SIGNATURE && dos.e_lfanew > 0 &&
-        dos.e_lfanew < 0x1000 && read(base + static_cast<std::uintptr_t>(dos.e_lfanew), nt) &&
-        nt.Signature == IMAGE_NT_SIGNATURE && nt.FileHeader.Machine == IMAGE_FILE_MACHINE_AMD64 &&
-        nt.OptionalHeader.Magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC &&
-        nt.OptionalHeader.SizeOfImage == 0x0b06d000 && nt.FileHeader.TimeDateStamp == 0x6af783d4;
+    if (!read(base,dos) || dos.e_magic!=IMAGE_DOS_SIGNATURE || dos.e_lfanew<=0 ||
+        dos.e_lfanew>=0x1000 || !read(base+static_cast<std::uintptr_t>(dos.e_lfanew),nt) ||
+        nt.Signature!=IMAGE_NT_SIGNATURE || nt.FileHeader.Machine!=IMAGE_FILE_MACHINE_AMD64 ||
+        nt.OptionalHeader.Magic!=IMAGE_NT_OPTIONAL_HDR64_MAGIC)
+        return GeometryBackend::Searching;
+    const auto size=nt.OptionalHeader.SizeOfImage;
+    if(nt.FileHeader.TimeDateStamp==title_timestamp){
+        if(size==classic_size)return GeometryBackend::Classic;
+        if(native_size(size))return GeometryBackend::Native;
+        return GeometryBackend::Unsupported;
+    }
+    // A changed main title must not be mistaken for a classic launcher.
+    return native_size(size) || size==classic_size
+        ? GeometryBackend::Unsupported : GeometryBackend::Searching;
 }
 bool guards_match(std::uintptr_t base) noexcept {
     struct Guard { std::uintptr_t rva; unsigned char bytes[12]; };
@@ -74,22 +89,59 @@ bool guards_match(std::uintptr_t base) noexcept {
     std::string dimensions_error;
     return initialize_wheel_dimensions(base,dimensions_error);
 }
-std::uintptr_t image() noexcept {
-    static std::uintptr_t cached{}; // Script tick owns access.
-    if (cached && image_matches(cached)) return cached;
-    for (std::uintptr_t cursor = 0x10000; cursor < 0x0000800000000000;) {
-        MEMORY_BASIC_INFORMATION mbi{};
-        if (!VirtualQuery(reinterpret_cast<const void*>(cursor), &mbi, sizeof(mbi))) break;
-        const auto base = reinterpret_cast<std::uintptr_t>(mbi.BaseAddress);
-        if (mbi.State == MEM_COMMIT && mbi.AllocationBase == mbi.BaseAddress &&
-            !(mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) &&
-            image_matches(base) && guards_match(base)) return cached = base;
-        const auto next = base + mbi.RegionSize;
-        if (next <= cursor) break;
-        cursor = next;
+// A converted title lives in the main module for the process lifetime.
+// A classic launcher instead maps a separate image, sometimes after plugin
+// startup. Keep that search incremental and out of vehicle/animation calls.
+class GameImage {
+    static constexpr std::uintptr_t first=0x10000;
+    std::uintptr_t base_{},cursor_=first;
+    ULONGLONG retry_after_{};
+    GeometryBackend kind_=GeometryBackend::Searching;
+public:
+    explicit GameImage(std::uintptr_t main) noexcept {
+        kind_=image_kind(main);
+        if(kind_==GeometryBackend::Native || kind_==GeometryBackend::Classic){
+            if(guards_match(main))base_=main;
+            else kind_=GeometryBackend::Unsupported;
+        }
     }
-    return 0;
+    std::uintptr_t current() const noexcept {
+        if(kind_==GeometryBackend::Classic && image_kind(base_)!=kind_)return 0;
+        return base_;
+    }
+    GeometryBackend poll() noexcept {
+        if(kind_==GeometryBackend::Classic && !current()){
+            // Report the loss before accepting another mapping, so the caller
+            // can discard all vehicle pointers associated with the old one.
+            *this=GameImage(0);
+            return kind_;
+        }
+        if(kind_!=GeometryBackend::Searching || GetTickCount64()<retry_after_)return kind_;
+        for(unsigned n=0;n<256;++n){
+            MEMORY_BASIC_INFORMATION mbi{};
+            if(!VirtualQuery(reinterpret_cast<const void*>(cursor_),&mbi,sizeof(mbi))){
+                cursor_=first;
+                retry_after_=GetTickCount64()+2000;
+                break;
+            }
+            const auto base=reinterpret_cast<std::uintptr_t>(mbi.BaseAddress);
+            cursor_=base+mbi.RegionSize;
+            if(mbi.State==MEM_COMMIT && mbi.AllocationBase==mbi.BaseAddress &&
+               !(mbi.Protect & (PAGE_GUARD|PAGE_NOACCESS)) &&
+               image_kind(base)==GeometryBackend::Classic && guards_match(base)){
+                base_=base;
+                kind_=GeometryBackend::Classic;
+                break;
+            }
+        }
+        return kind_;
+    }
+};
+GameImage& game_image() noexcept {
+    static GameImage title(reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr)));
+    return title;
 }
+std::uintptr_t image() noexcept { return game_image().current(); }
 struct RawObservation {
     std::uintptr_t address{};
     std::uintptr_t component{};
@@ -289,12 +341,7 @@ bool observe_vehicle(vise::NativeHandle handle, VehicleObservation& out, bool ca
         return true;
     } catch (...) { out={}; return false; }
 }
-bool geometry_bindings_verified() noexcept { return image()!=0; }
-bool initialize_geometry_backend(std::string& error) noexcept {
-    const auto base=image();
-    if(!base){error="Supported game image unavailable";return false;}
-    return initialize_wheel_dimensions(base,error);
-}
+GeometryBackend geometry_backend() noexcept { return game_image().poll(); }
 namespace {
 bool set_height(std::uintptr_t base, std::uintptr_t wheel, std::uintptr_t runtime, float value) noexcept {
     __try {

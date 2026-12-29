@@ -8,7 +8,7 @@
 #include <map>
 
 namespace {
-vise_tick_fn lua_tick{};void* lua_user{};
+vise_tick_fn lua_callback{};void* lua_user{};
 vise_handle_t lua_tick_handle{7,1};
 std::vector<std::string> messages,labels;
 std::string press;
@@ -28,7 +28,7 @@ void VISE_CALL logger(void*,vise_log_level_t level,vise_str_view_t s){
     if(level==VISE_LOG_ERROR)std::cerr<<text<<'\n';
 }
 vise_status_t VISE_CALL capability(void*,vise_str_view_t name,int32_t* yes){const std::string_view s(name.data,name.len);*yes=s=="script_tick" || s=="natives";return VISE_OK;}
-vise_status_t VISE_CALL reg(void*,vise_tick_fn fn,void* user,vise_handle_t* out){lua_tick=fn;lua_user=user;*out=lua_tick_handle;return VISE_OK;}
+vise_status_t VISE_CALL reg(void*,vise_tick_fn fn,void* user,vise_handle_t* out){lua_callback=fn;lua_user=user;*out=lua_tick_handle;return VISE_OK;}
 vise_status_t VISE_CALL unreg(void*,vise_handle_t){return VISE_OK;}
 vise_status_t VISE_CALL native(void*,uint64_t hash,vise_native_ctx_v1* ctx){
     ctx->return_count=2;ctx->returns[0]=ctx->returns[1]=0;
@@ -38,7 +38,7 @@ vise_status_t VISE_CALL native(void*,uint64_t hash,vise_native_ctx_v1* ctx){
     else if(hash==vise::natives::VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING)ctx->returns[0]=engine_running;
     return VISE_OK;
 }
-int VISE_CALL begin(void*,const char* title,float,float,float,float,uint32_t){check(std::string(title)=="VI-Stance 0.8.8-alpha.2","Wrong window title");++windows;return 1;}
+int VISE_CALL begin(void*,const char* title,float,float,float,float,uint32_t){check(std::string(title)=="VI-Stance 0.8.9-alpha.1","Wrong window title");++windows;return 1;}
 void VISE_CALL end(void*){}
 void VISE_CALL text(void*,const char* value){labels.emplace_back(value);}
 int VISE_CALL button(void*,const char* label){++buttons;labels.emplace_back(label);if(press==label){press.clear();return 1;}return 0;}
@@ -84,7 +84,6 @@ bool replace_steering(const SteeringSample& current,SteeringCalibration desired)
     if(current.live!=simulated_lock)return false;
     simulated_lock=desired;return true;
 }
-bool initialize_geometry_backend(std::string&) noexcept {return false;}
 bool observe_vehicle(vise::NativeHandle h,VehicleObservation& out,bool) noexcept {
     if(!h.lo || h.lo>4)return false;
     out={};out.handle=h;out.address=static_cast<std::uintptr_t>(h.lo*4096);out.component=out.address+100;
@@ -92,7 +91,7 @@ bool observe_vehicle(vise::NativeHandle h,VehicleObservation& out,bool) noexcept
     if(h.lo==4){out.plate="TEST 01";out.personal_key=0x123400100001ULL;}
     return true;
 }
-bool geometry_bindings_verified() noexcept{return true;}
+GeometryBackend geometry_backend() noexcept {return GeometryBackend::Classic;}
 bool read_suspension_sample(const GeometryBinding&,SuspensionSample&,std::array<float,4>&) noexcept{return false;}
 bool bind_geometry(const VehicleObservation& o,GeometryBinding& out,std::string&) noexcept{out={};out.vehicle=o;out.bound=true;return true;}
 bool apply_geometry(GeometryBinding& b,Profile p,std::string&) noexcept{if(!b.bound)return false;car_values[b.vehicle.handle.lo]=p;return true;}
@@ -129,17 +128,25 @@ int wmain(int argc,wchar_t** argv){
             }
         }
         g.home=home;g.store=std::make_unique<ProfileStore>(home/"profiles");g.air_store=std::make_unique<AirfitStore>(home/"airlift");g.ui.start(home);
-        // VISE through 0.9.1 extends ABI 1.x by appending optional callbacks.
+        // VISE through 1.2.0 extends ABI 1.x by appending optional callbacks.
         // Advertise a sufficiently sized, zero-initialized tail and only the
         // capabilities this headless host actually implements. Production SDK
         // stays ABI 1.1 so the plugin remains usable with older official hosts.
         struct HostFixture {vise_host_api_v1 api{};std::array<void*,64> optional{};} fixture_host;
         static_assert(offsetof(HostFixture,optional)==sizeof(vise_host_api_v1));
-        auto& host=fixture_host.api;host.size=sizeof(fixture_host);host.abi_major=VISE_ABI_MAJOR;host.abi_minor=10;
+        auto& host=fixture_host.api;host.size=sizeof(fixture_host);host.abi_major=VISE_ABI_MAJOR;host.abi_minor=11;
         host.log=logger;host.query_capability=capability;host.register_tick=reg;host.unregister_tick=unreg;host.invoke_native=native;
         g.host=&host;on_tick(nullptr,0.5);check(g.identity.has_value(),"Initial C++ car selection");
         g.pending={-20,15,30,-10,-10,5};apply_pending();publish_ui();
         const auto module=LoadLibraryW(argv[1]);check(module!=nullptr,"Load unmodified official Luau module");
+        // VISE 1.2 writes storage asynchronously. The fixture checks the JSON
+        // immediately after a synthetic frame; never force a flush in gameplay.
+        using FlushStorage=vise_status_t(VISE_CALL*)();
+        const auto flush=reinterpret_cast<FlushStorage>(GetProcAddress(module,"vise_luau_flush_storage"));
+        const auto lua_tick=[flush](void* user,double dt){
+            lua_callback(user,dt);
+            if(flush)check(flush()==VISE_OK,"Official Luau storage flush failed");
+        };
         const auto init=reinterpret_cast<vise_plugin_entry_fn>(GetProcAddress(module,"vise_plugin_init"));
         const auto shutdown=reinterpret_cast<vise_plugin_shutdown_fn>(GetProcAddress(module,"vise_plugin_shutdown"));
         const auto watch=reinterpret_cast<WatchDirectory>(GetProcAddress(module,"vise_luau_watch_directory"));

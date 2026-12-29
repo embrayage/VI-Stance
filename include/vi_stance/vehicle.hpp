@@ -39,8 +39,9 @@ constexpr unsigned axle_for_wheel(unsigned count,unsigned index) noexcept {
     return index < count / 2 ? 0u : 1u;
 }
 bool observe_vehicle(vise::NativeHandle handle, VehicleObservation& out, bool capture_wheels = false) noexcept;
-bool geometry_bindings_verified() noexcept;
-bool initialize_geometry_backend(std::string& error) noexcept;
+// Probe once per script tick, never once per wheel or tracked vehicle.
+enum class GeometryBackend { Searching, Classic, Native, Unsupported };
+GeometryBackend geometry_backend() noexcept;
 void write_observation(const std::filesystem::path& directory, const VehicleObservation& observation);
 struct WheelBinding {
     std::uintptr_t wheel{}, runtime{}, info{}, root_x{};

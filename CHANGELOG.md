@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.8.9-alpha.1 — Native stutter fix and classic support
+
+- Verify and cache the native title once on Tequila 0.8.2 and LMB Moonshot 0.9.0
+  instead of repeating a full memory search at each vehicle refresh.
+- Keep classic support, including late loads, with a bounded search per tick.
+- Pause vehicle updates on unsupported images. Keep profiles and presets unchanged.
+
 ## v0.8.8-alpha.2 — Apex mouse and panel size fix
 
 - Keep F6 and panel clicks from toggling LMB camera capture, even without XInput.

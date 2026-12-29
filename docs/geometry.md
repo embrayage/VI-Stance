@@ -110,10 +110,28 @@ official VISE APIs and a VI-Stance-owned transport. Commands retain the selectio
 epoch from the rendered vehicle; all geometry operations remain on script ticks.
 A row RESET affects one field only. See [UI transport](ui.md).
 
+## Classic and native detection (1.0.2.1)
+
+VI-Stance requires an x64 PE with timestamp `0x6af783d4` and a known image size.
+Classic uses `0x0b06d000`. Native conversions currently supported by the
+detector are Tequila 0.8.2 (`0x0b073000`) and LMB Moonshot 0.9.0
+(`0x0b545000`). Every candidate must also pass the same geometry and wheel
+entry checks. Matching the header alone is not sufficient.
+
+The native executable is verified once and cached for its process lifetime.
+The classic runner can map the title later, so detection proceeds in batches of
+at most 256 memory regions per tick with a two-second delay between failed passes.
+Vehicle callbacks do not start a search. A rejected main title pauses vehicle
+updates; the UI and its heartbeat remain available. Look for `VI-Stance geometry:`
+in the VISE log to identify the selected path.
+
+For local compatibility checks, run `build/Release/image_tests.exe` with
+`CLASSIC`, `TEQUILA` or `MOONSHOT` and the path to the corresponding title
+executable. The tests use non-executable mappings and do not start the game.
+
 ## Camber
 
-The supported executable is the Xbox Series `1.0.2.1` layout with PE timestamp
-`0x6af783d4`, image size `0x0b06d000`, and entry-byte guards. Local static
+The classic image uses the Xbox Series `1.0.2.1` layout. Local static
 inspection used an executable with SHA-256
 `e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993`.
 The new observations came from ordinary PE/Capstone inspection, not REA Evidence
