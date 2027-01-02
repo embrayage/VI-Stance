@@ -1,3 +1,4 @@
+#include "vi_stance/fitment.hpp"
 #include "vi_stance/profile.hpp"
 #include "vi_stance/vehicle.hpp"
 #include "vi_stance/steering.hpp"
@@ -35,7 +36,7 @@ enum class Command : std::size_t { FrontHeightUp, FrontHeightDown, RearHeightUp,
     FrontDiameterUp,FrontDiameterDown,FrontDiameterReset,RearDiameterUp,RearDiameterDown,RearDiameterReset,
     FrontWheelWidthUp,FrontWheelWidthDown,FrontWheelWidthReset,RearWheelWidthUp,RearWheelWidthDown,RearWheelWidthReset,
     Save, Load, Reset, Erase, Capture, Status, DriftSteering,
-    FrontGripDown,FrontGripReset,FrontGripUp,RearGripDown,RearGripReset,RearGripUp,Count };
+    FrontGripDown,FrontGripReset,FrontGripUp,RearGripDown,RearGripReset,RearGripUp,FrontRimDown,FrontRimReset,FrontRimUp,RearRimDown,RearRimReset,RearRimUp,LockDown,LockReset,LockUp,Protect,Count };
 enum class ParkingStage { Disabled, Waiting, VerifyWake, VerifyNudge, Done };
 struct ParkingWake {
     ParkingStage stage=ParkingStage::Disabled;
@@ -79,6 +80,10 @@ struct State {
     std::mutex mutex;
     SelectionEpoch selection;
     SteeringOverride steering;
+    struct DriftSession {
+        bool enabled{};
+        int front_peak{grip_reset}, rear_peak{grip_reset};
+    } drift;
     ShopAccess shop;
     std::deque<SelectedCommand<MenuChange>> queue;
     std::deque<SelectedCommand<std::string>> air_queue;
@@ -116,7 +121,7 @@ constexpr std::array<Command,static_cast<std::size_t>(Command::Count)> commands 
     Command::RearWheelWidthUp,Command::RearWheelWidthDown,Command::RearWheelWidthReset,
     Command::Save,Command::Load,Command::Reset,Command::Erase,Command::Capture,Command::Status,Command::DriftSteering,
     Command::FrontGripDown,Command::FrontGripReset,Command::FrontGripUp,
-    Command::RearGripDown,Command::RearGripReset,Command::RearGripUp
+    Command::RearGripDown,Command::RearGripReset,Command::RearGripUp,Command::FrontRimDown,Command::FrontRimReset,Command::FrontRimUp,Command::RearRimDown,Command::RearRimReset,Command::RearRimUp,Command::LockDown,Command::LockReset,Command::LockUp,Command::Protect
 };
 struct Setting {
     const char* label;
@@ -179,13 +184,13 @@ constexpr std::array<const char*,static_cast<std::size_t>(Command::Count)> comma
     "front_wheel_width_up","front_wheel_width_down","front_wheel_width_reset",
     "rear_wheel_width_up","rear_wheel_width_down","rear_wheel_width_reset",
     "save","load","reset","erase","capture","status","drift_steering",
-    "front_grip_down","front_grip_reset","front_grip_up","rear_grip_down","rear_grip_reset","rear_grip_up"
+    "front_grip_down","front_grip_reset","front_grip_up","rear_grip_down","rear_grip_reset","rear_grip_up","front_rim_down","front_rim_reset","front_rim_up","rear_rim_down","rear_rim_reset","rear_rim_up","lock_down","lock_reset","lock_up","protect"
 };
 void publish_ui(bool online=true) noexcept {
     try {
         UiState state;state.online=online;state.selected=g.identity.has_value();
         state.wheel_count=g.observation.wheel_count;
-        state.drift_steering=g.steering.active();
+        state.drift_steering=g.drift.enabled && !g.pending.protect && g.steering.active();
         state.shop_status=static_cast<std::uint32_t>(g.shop.status);
         state.shop_flags=(g.shop.personal()?1u:0u)|(g.shop.kit()?2u:0u)|
             (g.shop.suv_available?4u:0u)|(g.shop.suv_active?8u:0u);
@@ -282,6 +287,23 @@ void status() {
     publish_ui();
 }
 
+bool sync_steering(){
+    const auto& v=g.pending;
+    auto& override=g.steering;
+    if(v.protect || (!v.lock_deg && !g.drift.enabled) || g.observation.wheel_count!=4)
+        return override.restore(g.observation);
+    auto current=inspect_steering(g.observation);
+    if(!current || (override.active() && (current->target!=override.original->target || current->live!=override.applied)))return false;
+    auto desired=g.drift.enabled?drift_calibration:(override.active()?override.original->live:current->live);
+    if(g.drift.enabled){desired.grip[0].peak=g.drift.front_peak/100.f;desired.grip[1].peak=g.drift.rear_peak/100.f;}
+    if(v.lock_deg){
+        const float radians=v.lock_deg*0.01745329252f;
+        desired.lock={radians,1.f/radians};
+    }
+    if(current->live!=desired && !replace_steering(*current,desired))return false;
+    if(!override.active())override.original=current;
+    override.applied=desired;return true;
+}
 void apply_pending() {
     if(!g.profile_loaded) throw std::runtime_error("Profile read pending; retrying automatically");
     std::string error;
@@ -296,6 +318,7 @@ void apply_pending() {
         g.geometry_applied=apply_air_frame(g.air,g.geometry,g.pending,g.air.transition.active()?g.air.transition.current():stance_of(g.pending),true,error);
     }
     if(!g.geometry_applied) throw std::runtime_error("Geometry adjustment refused: "+error);
+    if(!sync_steering()){g.geometry_applied=false;throw std::runtime_error("Steering unavailable on this car");}
     if(g.applied!=g.pending || recovered) {
         const vise::game::NativeInvoker inv(g.host);
         (void)inv.invoke_void(vise::natives::PHYSICS::ACTIVATE_PHYSICS,g.observation.handle);
@@ -304,7 +327,8 @@ void apply_pending() {
     g.applied=g.pending;
 }
 void invalidate_selection() noexcept {
-    // Steering is a session override, not part of retained stance or Airfit.
+    // Only explicit lock values belong to the vehicle profile.
+    g.drift={};
     if(g.steering.active()){
         g.steering.restore(g.observation);
         g.steering={};
@@ -676,23 +700,48 @@ void discover_nearby_saved_vehicles(){
 #include "airfit_runtime.inl"
 void execute(Command cmd,std::optional<int> absolute={}) {
     if (!g.identity) return;
-    // Do not cancel a running transition, touch geometry or save a preset.
-    if(cmd==Command::DriftSteering){
-        if(g.observation.wheel_count!=4){g.feedback="Drift steering is for cars only.";return;}
-        if(g.steering.active()){
-            g.feedback=g.steering.restore(g.observation)?"Steering and traction restored.":"Could not restore steering.";
+    if(cmd>=Command::DriftSteering && cmd<Command::Count){
+        if(g.observation.wheel_count!=4 || !g.profile_loaded)return;
+        if(!g.steering.active() && !g.pending.protect)g.drift={};
+        const auto previousDrift=g.drift;
+        const auto before=g.pending;
+        auto& v=g.pending;
+        if(cmd==Command::Protect)v.protect=!v.protect;
+        else if(cmd>=Command::FrontRimDown && cmd<=Command::RearRimUp){
+            auto& r=cmd>=Command::RearRimDown?v.rear_rim:v.front_rim;
+            r=(cmd==Command::FrontRimReset || cmd==Command::RearRimReset)?100:
+                std::clamp(r+((cmd==Command::FrontRimUp || cmd==Command::RearRimUp)?1:-1),85,125);
+        }else if(v.protect){g.feedback="Disable Rim only first.";return;}
+        else if(cmd==Command::DriftSteering)g.drift={!g.drift.enabled};
+        else if(cmd>=Command::LockDown){
+            int start=v.lock_deg;
+            if(!start && cmd!=Command::LockReset){
+                const auto live=inspect_steering(g.observation);
+                if(!live){g.feedback="Steering data unavailable.";return;}
+                start=static_cast<int>(std::lround(live->live.lock.radians*57.2957795f));
+            }
+            v.lock_deg=cmd==Command::LockReset?0:std::clamp(start+(cmd==Command::LockUp?1:-1),20,75);
         }else{
-            g.feedback=g.steering.enable(g.observation)?"Drift: 75.1 deg / road grip 1.15.":"Drift unavailable: check wheel data.";
+            if(!g.drift.enabled)return;
+            auto& peak=cmd>=Command::RearGripDown?g.drift.rear_peak:g.drift.front_peak;
+            peak=(cmd==Command::FrontGripReset || cmd==Command::RearGripReset)?115:
+                std::clamp(peak+((cmd==Command::FrontGripUp || cmd==Command::RearGripUp)?5:-5),50,250);
         }
-        return;
+        // Steering-only edits must leave active Airfit transitions alone.
+        if(cmd<Command::FrontRimDown || (cmd>=Command::LockDown && cmd<=Command::LockUp)){
+            if(!sync_steering()){
+                g.drift=previousDrift;
+                v=before;
+                g.feedback="Steering unavailable on this car.";
+                return;
+            }
+        }else{
+            try{apply_pending();}
+            catch(...){v=before;try{apply_pending();}catch(...){}throw;}
+        }
+        g.feedback="Updated.";return;
     }
-    if(cmd>=Command::FrontGripDown && cmd<=Command::RearGripUp){
-        const auto axle=cmd>=Command::RearGripDown?1u:0u;
-        const int step=cmd==Command::FrontGripUp || cmd==Command::RearGripUp?1:
-                       cmd==Command::FrontGripDown || cmd==Command::RearGripDown?-1:0;
-        g.feedback=g.steering.adjust(g.observation,axle,step)?"Road grip updated.":"Drift inactive or vehicle changed.";
-        return;
-    }
+    if(g.pending.protect && cmd<Command::Save){g.feedback="Rim only is on. Other stance edits paused.";return;}
     if(g.observation.wheel_count==2){
         switch(cmd){
         case Command::FrontWidthUp:case Command::FrontWidthDown:case Command::FrontWidthReset:
@@ -755,7 +804,7 @@ void execute(Command cmd,std::optional<int> absolute={}) {
         g.feedback="Profile reloaded.";
         break;
     }
-    case Command::Reset: g.pending={};g.feedback="All ten settings reset.";break;
+    case Command::Reset: g.pending={};g.feedback="Stance and fitment reset.";break;
     case Command::Erase: g.store->erase(*g.identity);if(g.air_store)g.air_store->erase(*g.identity);g.air={};g.air.loaded=true;g.pending={};g.feedback="Profile deleted; settings reset.";break;
     case Command::Capture: {
         VehicleObservation captured;
@@ -790,7 +839,7 @@ bool update_backend(bool startup=false) {
         log(ready?VISE_LOG_INFO:VISE_LOG_WARN,std::string("VI-Stance geometry: ")+detail);
         if(!ready && g.backend==GeometryBackend::Classic){
             // Do not call restore functions on a mapping that has disappeared.
-            g.steering={};g.shop={};g.geometry={};g.retained.clear();
+            g.steering={};g.drift={};g.shop={};g.geometry={};g.retained.clear();
             g.identity.reset();g.observation={};g.player={};g.selection.advance();
             g.pending={};g.applied={};g.geometry_applied=false;g.profile_loaded=false;
             g.air={};g.air_capture=-1;
@@ -825,7 +874,7 @@ void VISE_CALL on_tick(void*, double dt) {
         maintain_retained(elapsed); // Also runs while the player is on foot.
         if (!refresh_vehicle()) {tick_airfit(dt);publish_ui();return;}
         if(!g.steering.reconcile(g.observation)){
-            g.feedback="Steering changed externally; override released.";
+            g.pending.lock_deg=0;g.drift={};g.feedback="Steering changed externally; override released.";
         }
         {
             const bool was_applied=g.geometry_applied;

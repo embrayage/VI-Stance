@@ -77,7 +77,13 @@ bool ordinary_file_if_present(const std::filesystem::path& path) {
 }
 
 std::string serialize(const VehicleIdentity& identity, const Profile& profile) {
-    return (identity.personal_key?"schema=5\nmodel=":"schema=4\nmodel=") + model_hex(identity.model) +
+    const bool extra=profile.front_rim!=100 || profile.rear_rim!=100 || profile.lock_deg!=0 || profile.protect!=0;
+    const std::string suffix=extra?
+        "\nfront_rim="+std::to_string(profile.front_rim) +
+        "\nrear_rim="+std::to_string(profile.rear_rim) +
+        "\nlock_deg="+std::to_string(profile.lock_deg) +
+        "\nprotect="+std::to_string(profile.protect):"";
+    return (extra?(identity.personal_key?"schema=7\nmodel=":"schema=6\nmodel="):identity.personal_key?"schema=5\nmodel=":"schema=4\nmodel=") + model_hex(identity.model) +
         (identity.personal_key?"\npersonal_key="+model_hex(identity.personal_key):"\nplate_hex="+plate_hex(identity.plate)) +
         "\nfront_height_mm=" + std::to_string(profile.front_height_mm) +
         "\nrear_height_mm=" + std::to_string(profile.rear_height_mm) +
@@ -88,7 +94,7 @@ std::string serialize(const VehicleIdentity& identity, const Profile& profile) {
         "\nfront_wheel_diameter_percent=" + std::to_string(profile.front_wheel_diameter_percent) +
         "\nrear_wheel_diameter_percent=" + std::to_string(profile.rear_wheel_diameter_percent) +
         "\nfront_wheel_width_percent=" + std::to_string(profile.front_wheel_width_percent) +
-        "\nrear_wheel_width_percent=" + std::to_string(profile.rear_wheel_width_percent) + "\n";
+        "\nrear_wheel_width_percent=" + std::to_string(profile.rear_wheel_width_percent) + suffix + "\n";
 }
 
 Profile parse(std::string_view text, const VehicleIdentity& identity) {
@@ -105,7 +111,7 @@ Profile parse(std::string_view text, const VehicleIdentity& identity) {
         if (equal == std::string_view::npos) throw std::runtime_error("Malformed profile line");
         const std::string key(trim(line.substr(0, equal)));
         const std::string value(trim(line.substr(equal + 1)));
-        if (key != "schema" && key != "model" && key != "plate_hex" && key != "personal_key" &&
+        if (key != "front_rim" && key != "rear_rim" && key != "lock_deg" && key != "protect" && key != "schema" && key != "model" && key != "plate_hex" && key != "personal_key" &&
             key != "height_mm" && key != "track_width_mm" &&
             key != "front_height_mm" && key != "rear_height_mm" &&
             key != "front_track_width_mm" && key != "rear_track_width_mm" &&
@@ -115,6 +121,16 @@ Profile parse(std::string_view text, const VehicleIdentity& identity) {
             throw std::runtime_error("Unknown profile field: " + key);
         }
         if (!fields.emplace(key, value).second) throw std::runtime_error("Duplicate profile field: " + key);
+    }
+    Profile extended;
+    if(fields.contains("schema") && (fields.at("schema")=="6" || fields.at("schema")=="7")){
+        for(const auto* key:{"front_rim","rear_rim","lock_deg","protect"})
+            if(!fields.contains(key))throw std::runtime_error("Missing fitment field");
+        fields.at("schema")=fields.at("schema")=="6"?"4":"5";
+        extended.front_rim=integer(fields.at("front_rim"),"front_rim");fields.erase("front_rim");
+        extended.rear_rim=integer(fields.at("rear_rim"),"rear_rim");fields.erase("rear_rim");
+        extended.lock_deg=integer(fields.at("lock_deg"),"lock_deg");fields.erase("lock_deg");
+        extended.protect=integer(fields.at("protect"),"protect");fields.erase("protect");
     }
     const bool personal=identity.personal_key!=0;
     if (!fields.contains("schema") || !fields.contains("model") || (fields.at("schema")=="5")!=personal ||
@@ -157,6 +173,10 @@ Profile parse(std::string_view text, const VehicleIdentity& identity) {
                     fields.at("plate_hex")!=plate_hex(identity.plate))) {
         throw std::runtime_error("Profile identity does not match vehicle");
     }
+    profile.front_rim=extended.front_rim;
+    profile.rear_rim=extended.rear_rim;
+    profile.lock_deg=extended.lock_deg;
+    profile.protect=extended.protect;
     // Earlier schema-4 development builds accepted diameter up to 150%.
     // Cap those formerly valid values in memory without rewriting user files;
     // malformed/out-of-range values are still rejected by strict validation.
@@ -244,6 +264,10 @@ std::string profile_key(const VehicleIdentity& identity) {
 }
 
 void validate_profile(const Profile& profile) {
+    for(int r:{profile.front_rim,profile.rear_rim})if(r<85 || r>125)throw std::invalid_argument("Invalid rim scale");
+    if((profile.lock_deg && (profile.lock_deg<20 || profile.lock_deg>75)) ||
+       (profile.protect!=0 && profile.protect!=1))
+        throw std::invalid_argument("Invalid steering options");
     for (const int value : {profile.front_height_mm,profile.rear_height_mm,
                             profile.front_track_width_mm,profile.rear_track_width_mm})
         if (value<kMinAdjustmentMm || value>kMaxAdjustmentMm)

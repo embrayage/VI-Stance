@@ -1,3 +1,4 @@
+#include "vi_stance/fitment.hpp"
 #include <vi_stance/visual_scale.hpp>
 #include <vi_stance/profile.hpp>
 #define WIN32_LEAN_AND_MEAN
@@ -249,7 +250,7 @@ bool initialize_wheel_dimensions(std::uintptr_t base,std::string& error) noexcep
     return true;
 }
 bool apply_wheel_dimensions(const WheelDimensionNatives& n,std::uintptr_t owner,std::uintptr_t component,const std::array<std::uintptr_t,4>& wheels,
-    std::span<WheelDimensionState,4> states,const std::array<int,4>& diameter,const std::array<int,4>& width,std::string& error,bool defer_contacts,unsigned count) noexcept {
+    std::span<WheelDimensionState,4> states,const std::array<int,4>& diameter,const std::array<int,4>& width,std::string& error,bool defer_contacts,unsigned count,std::array<int,2> rims) noexcept {
     ++stats.calls;
     std::array<std::array<float,4>,4> desired{},sources{},current{},live_sources{};bool changed=false,nonneutral=false,contact_pending=false,previously_scaled=false;
     for(unsigned i=0;i<count;++i) {
@@ -257,6 +258,13 @@ bool apply_wheel_dimensions(const WheelDimensionNatives& n,std::uintptr_t owner,
         if(!read(wheels[i]+0x1160,actual_owner) || actual_owner!=owner || !read(wheels[i]+0x1290,current[i]) ||
            !valid_wheel_dimensions(current[i]) || !capture_source(wheels[i],live_sources[i]) ||
            !wheel_dimension_target(states[i],diameter[i],width[i],desired[i],sources[i])) {++stats.invalid;error="Invalid wheel dimensions/owner";return false;}
+        const int rim=rims[count==2?i:i/2];
+        if(rim!=100){
+            if(!scale_rim(desired[i],rim) || !valid_wheel_dimensions(desired[i])){
+                error="Rim would leave less than 18 mm of sidewall";return false;
+            }
+            nonneutral=true;
+        }
         if((!close(current[i],states[i].original) && !close(current[i],states[i].applied)) ||
            (!close(live_sources[i],states[i].source) && !close(live_sources[i],states[i].applied_source))) {
             error="Mod Shop wheel dimensions changed; rebinding required";return false;

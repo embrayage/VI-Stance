@@ -593,7 +593,7 @@ static bool apply_geometry_frame(GeometryBinding& binding,Profile adjustment,con
             diameters[i]=adjustment.diameter_for_wheel(profile_index);widths[i]=adjustment.width_for_wheel(profile_index);
         }
         const bool dimensions_ok=continuous || apply_wheel_dimensions(wheel_dimension_natives(base),binding.vehicle.address,binding.vehicle.component,
-            wheel_addresses,dimension_states,diameters,widths,error,true,count);
+            wheel_addresses,dimension_states,diameters,widths,error,true,count,{adjustment.front_rim,adjustment.rear_rim});
         for(unsigned i=0;i<count;++i)binding.wheels[i].dimensions=dimension_states[i];
         if(!dimensions_ok)return false;
         for(unsigned i=0;i<count;++i) {

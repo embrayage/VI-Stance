@@ -37,7 +37,7 @@ bool initialize_wheel_dimensions(std::uintptr_t,std::string& error) noexcept;
 WheelDimensionNatives wheel_dimension_natives(std::uintptr_t) noexcept;
 bool apply_wheel_dimensions(const WheelDimensionNatives&,std::uintptr_t owner,std::uintptr_t component,
     const std::array<std::uintptr_t,4>& wheels,std::span<WheelDimensionState,4>,
-    const std::array<int,4>& diameter,const std::array<int,4>& width,std::string& error,bool defer_contacts=false,unsigned count=4) noexcept;
+    const std::array<int,4>& diameter,const std::array<int,4>& width,std::string& error,bool defer_contacts=false,unsigned count=4,std::array<int,2> rims={100,100}) noexcept;
 bool refresh_wheel_contacts(const WheelDimensionNatives&,std::uintptr_t owner,std::uintptr_t component,
     const std::array<std::uintptr_t,4>& wheels,std::span<WheelDimensionState,4>,std::string& error,unsigned count=4) noexcept;
 bool reconcile_wheel_dimensions(const WheelDimensionState&,WheelDimensionState&) noexcept;
