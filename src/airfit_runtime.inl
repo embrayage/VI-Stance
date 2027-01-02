@@ -36,6 +36,11 @@ void ensure_air_reference(AirVehicle& air,const GeometryBinding& geometry) {
     air.config.native_reference_mm=reference;air.config.reference_set=true;
 }
 bool apply_air_frame(const AirVehicle& air,GeometryBinding& geometry,Profile profile,const Stance& frame,bool maintain,std::string& error) {
+    if(profile.protect){
+        geometry.rigid=false;
+        const Profile neutral=rim_only(profile);
+        return apply_geometry(geometry,neutral,error);
+    }
     geometry.rigid=air.config.is_static() && supported_wheel_count(geometry.vehicle.wheel_count);
     if(air_height_owned(air))return apply_controlled_airfit_geometry(geometry,profile,frame,air.config.native_reference_mm,maintain,error);
     return maintain?apply_geometry(geometry,profile,error):apply_airfit_geometry(geometry,profile,frame,error);
@@ -66,6 +71,7 @@ bool air_command(const std::string& command) {
         }
     }
     if(!g.identity || !g.profile_loaded)throw std::runtime_error("Enter a supported vehicle first");
+    if(g.pending.protect){g.feedback="Rim only is on. Suspension paused.";return true;}
     ensure_airfit(g.air,g.pending,*g.identity,g.observation.wheel_count);
     const bool static_apply=g.air.config.is_static() && command.starts_with("air_apply_");
     if(command=="air_mode_airfit" || command=="air_mode_static" || command.starts_with("air_static_") || static_apply){
@@ -173,6 +179,7 @@ void poll_air_keys() {
     g.air_keys=keys;
 }
 void tick_air_vehicle(AirVehicle& air,GeometryBinding& geometry,Profile& profile,const VehicleObservation& observation,bool& applied,double dt,bool selected) {
+    if(profile.protect)return;
     if(!air.loaded || !geometry.bound)return;
     if(!air.config.reference_set && (air.config.is_static() || std::any_of(air.config.presets.begin(),air.config.presets.end(),[](const auto& p){return p.saved;}))){
         try{ensure_air_reference(air,geometry);}catch(const std::exception& e){if(selected)g.feedback=e.what();return;}}

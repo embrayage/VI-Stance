@@ -139,6 +139,10 @@ void UiTransport::publish(const UiState& state) noexcept {
     put(444,state.wheel_count);
     put(448,static_cast<std::uint32_t>(state.drift_steering));
     put(452,state.drift_grip_hundredths[0]);put(456,state.drift_grip_hundredths[1]);
+    put(468,static_cast<std::uint8_t>(state.values.front_rim));
+    put(469,static_cast<std::uint8_t>(state.values.rear_rim));
+    put(470,static_cast<std::uint8_t>(state.values.lock_deg));
+    put(471,static_cast<std::uint8_t>(state.values.protect));
     put(460,state.shop_status);put(464,state.shop_flags);
     // Keep the legacy plate slot for the optional phone; F6 reads only the name.
     if(state.selected){

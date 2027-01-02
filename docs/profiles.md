@@ -59,7 +59,19 @@ onto both axles. Schema 2 stores the four independent height/track fields shown
 above, with no camber fields. Both legacy formats load with zero camber offsets.
 Schema 3 adds the two camber fields. Schemas 1/2/3 load with all four wheel
 dimension fields at 100%. Reading does not change the file; the next explicit
-Save writes schema 4. Older plugin versions cannot read schema 4 profiles.
+Save uses schema 4 for plate-based profiles or 5 for personal vehicles when
+all Fitment settings are at their defaults. Non-default settings
+use schema 6 or 7 respectively. Older versions may reject these extended
+profiles. Back up profiles before downgrading.
+
+Use **Save profile** to persist the following settings from the F6 menu.
+
+- Front and rear rim scales (`front_rim`, `rear_rim`) range from 85 to 125 percent.
+  The outer diameter stays fixed. At least 18 mm of sidewall must remain.
+- Steering lock (`lock_deg`) ranges from 20 to 75 degrees. Zero uses the
+  original steering lock or the current Drift setting.
+- Rim Only (`protect`) pauses other adjustments without discarding them.
+  Use 1 to enable it or 0 to disable it. Drift and grip remain temporary.
 Keep a backup before manually editing profiles.
 
 ## Runtime lifetime

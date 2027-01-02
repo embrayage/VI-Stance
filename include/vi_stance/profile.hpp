@@ -30,6 +30,7 @@ struct Profile {
     int rear_wheel_diameter_percent{100};
     int front_wheel_width_percent{100};
     int rear_wheel_width_percent{100};
+    int front_rim{100}, rear_rim{100}, lock_deg{0}, protect{0};
     constexpr Profile() = default;
     constexpr Profile(int front_height, int rear_height, int front_track, int rear_track,
                       int front_camber = 0, int rear_camber = 0,

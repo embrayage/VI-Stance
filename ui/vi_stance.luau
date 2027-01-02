@@ -135,6 +135,8 @@ local function snapshot()
             width = buffer.readi32(bytes, 404), height = buffer.readi32(bytes, 408), press = buffer.readu32(bytes, 412),
             release = buffer.readu32(bytes, 416), px = buffer.readi32(bytes, 420), py = buffer.readi32(bytes, 424), wheel = buffer.readi32(bytes, 428)},
         air = air, bike = buffer.readu32(bytes,444)==2, drift = buffer.readu32(bytes,448)==1,
+        frontRim=buffer.readu8(bytes,468), rearRim=buffer.readu8(bytes,469),
+        lockDeg=buffer.readu8(bytes,470), protect=buffer.readu8(bytes,471)==1,
         grip = {buffer.readi32(bytes,452), buffer.readi32(bytes,456)},
         shop = buffer.readu32(bytes,460), shopFlags = buffer.readu32(bytes,464),
         online = bit32.band(flags, 1) ~= 0,
@@ -260,7 +262,7 @@ end
 
 -- Apex: one logical coordinate space for the graphics and the hit targets.
 -- The game HUD scales the pointer in begin(); the overlay uses client pixels.
-local tabs={"Stance","Presets","Suspension","Options"}
+local tabs={"Stance","Presets","Susp.","Fitment","Options"}
 local ranges={
     {"Ride height",-200,200,5}, {"Camber",-150,150,1}, {"Track width",-200,200,5},
     {"Diameter",75,120,1}, {"Wheel width",75,150,1},
@@ -274,7 +276,7 @@ local serial,drag,viewportW,viewportH=0,nil,0,0
 local feedbackAt,previousFeedback=-10,""
 
 local function changePage(n)
-    page=(n-1)%4+1
+    page=(n-1)%#tabs+1
     focus="tabs"
     confirmDelete=false
     pointerReady=false
@@ -423,10 +425,10 @@ local function drawApex()
     rect(1,121,352,1,rule)
     item("tabs",104,"tabs")
     for i,label in ipairs(tabs) do
-        local x=17+(i-1)*80
-        local hot,choose=hit(x,87,80,35)
-        text(x+40,103,label,(page==i or hot) and mint or muted,13,.5,78)
-        if page==i then rect(x+1,119,78,2,mint) end
+        local x=17+(i-1)*64
+        local hot,choose=hit(x,87,64,35)
+        text(x+32,103,label,(page==i or hot) and mint or muted,12,.5,62)
+        if page==i then rect(x+1,119,62,2,mint) end
         if choose then changePage(i) end
     end
     if page==1 then
@@ -518,6 +520,28 @@ local function drawApex()
             adjust(456,"Duration","duration",string.format("%.2f s",air.duration/1000),"air_faster","air_slower")
             if air.transition then rect(18,482,318*math.clamp(air.progress/1000,0,1),3,mint)
             elseif air.manual and air.automatic then text(18,484,"Manual until the next state change.",muted,12) end
+        end
+    elseif page==4 then
+        if state.bike then
+            text(18,161,"Fitment controls require a four-wheel car.",muted,13)
+        else
+            adjust(158,"Front rim","front_rim",state.frontRim.."%","front_rim_down","front_rim_up","front_rim_reset")
+            adjust(201,"Rear rim","rear_rim",state.rearRim.."%","rear_rim_down","rear_rim_up","rear_rim_reset")
+            text(18,239,"Larger rims reduce tire sidewall height.",muted,12)
+            text(18,258,"Outside tire diameter stays the same.",muted,12)
+            rect(18,279,318,1,rule)
+            toggle(306,"Rim only",state.protect,"protect")
+            if state.protect then
+                text(18,351,"Stock stance and steering requested.",mint,13)
+                text(18,379,"Other adjustments are paused.",muted,12)
+                text(18,399,"Switch off to restore your setup.",muted,12)
+            else
+                adjust(352,"Steering lock","lock",state.lockDeg==0 and (state.drift and "Drift" or "Stock") or state.lockDeg.." deg","lock_down","lock_up","lock_reset")
+                text(18,391,"Lower angles increase the turning radius.",muted,12)
+                text(18,411,"Reset returns to stock or active Drift lock.",muted,12)
+            end
+            rect(18,443,318,1,rule)
+            text(18,468,"Use Save profile to keep these settings.",mint,13)
         end
     else
         local y=157
@@ -863,6 +887,17 @@ drawPanel=function()
             drawAdjustment(i, row, value)
         end
         panel.separator()
+        if state.selected and not state.bike then
+            airButton(state.protect and "[x] Rim only" or "[ ] Rim only","protect")
+            for _,r in ipairs({{"Front rim",state.frontRim.."%","front_rim"},{"Rear rim",state.rearRim.."%","rear_rim"},{"Steering lock",state.lockDeg==0 and "Default" or state.lockDeg.." deg","lock"}}) do
+                if not state.protect or r[3]~="lock" then
+                    panel.text(r[1].."  "..r[2]) panel.same_line()
+                    airButton("-##"..r[3],r[3].."_down") panel.same_line()
+                    airButton("+##"..r[3],r[3].."_up") panel.same_line()
+                    airButton("Reset##"..r[3],r[3].."_reset")
+                end
+            end
+        end
         for i, item in ipairs(actions) do
             if item == shopAction then
                 panel.separator()
